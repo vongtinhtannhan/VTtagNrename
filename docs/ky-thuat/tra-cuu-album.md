@@ -1,10 +1,10 @@
 # Tra cứu album và lời có mốc thời gian
 
-Cập nhật ngày 13/12/2026. Phạm vi bản dựng là ứng dụng máy tính cá nhân, phi thương mại. Cần rà soát lại điều kiện nếu phân phối thương mại.
+Cập nhật ngày 13/12/2026. Đây là ghi chú triển khai và điều kiện dịch vụ tại thời điểm rà soát. Phát hành ứng dụng theo giấy phép mã nguồn mở không thay thế điều khoản riêng của từng dịch vụ API.
 
 ## Vòng đời truy vấn
 
-- Lớp Provider trong [provider.rs](../src/provider.rs) nhận truy vấn bằng văn bản, thời lượng hoặc dấu vân tay. Mã bản phát hành MusicBrainz liên kết album và ảnh. Kết quả AcoustID chỉ dùng để tìm bản phát hành. Người dùng quyết định ghép và ghi sau khi xem trước.
+- Lớp Provider trong [provider.rs](../../src/provider.rs) nhận truy vấn bằng văn bản, thời lượng hoặc dấu vân tay. Mã bản phát hành MusicBrainz liên kết album và ảnh. Kết quả AcoustID chỉ dùng để tìm bản phát hành. Người dùng quyết định ghép và ghi sau khi xem trước.
 - Mỗi bảng mới cần đồng ý trước khi kết nối. F9 chuẩn bị truy vấn thời lượng. Trang tìm ảnh bằng trình duyệt là dịch vụ ngoài, chịu chính sách của trang người dùng chọn.
 - Một lượt gọi cách lượt trước tối thiểu 1,1 giây trong tiến trình. Mỗi yêu cầu chờ tối đa 15 giây. Lỗi kết nối được thử lại một lần. HTTP 429 và 503 dừng để người dùng thử sau. Hủy chặn các bước tiếp theo và bỏ phản hồi đến muộn. Yêu cầu đã phát đi có thể còn chạy đến khi hết hạn.
 - Lưu tối đa 8 phản hồi JSON GET, mỗi phản hồi tối đa 4 MiB trong RAM. Hết hạn sau 5 phút và dọn ở lượt tra tiếp theo. Không lưu đệm POST, khóa, PCM hay ảnh trên đĩa. Người dùng có thể chủ động lưu ảnh hoặc ghi thẻ.

@@ -18,6 +18,7 @@
 Tải [bộ cài Windows phiên bản mới nhất](https://github.com/vongtinhtannhan/VTtagNrename/releases/latest/download/VT_TagRename_Setup_1.0.1.exe). Bộ cài cho phép tạo lối tắt Desktop và thêm lệnh mở thư mục từ menu chuột phải.
 
 Xem [hướng dẫn sử dụng](docs/huong_dan.html) để biết thêm chi tiết.
+Các ghi chú kỹ thuật được liệt kê trong [danh mục tài liệu](docs/README.md).
 
 ## Dựng từ mã nguồn
 
