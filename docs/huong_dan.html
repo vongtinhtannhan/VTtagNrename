@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VT Tag &amp; Rename — Hướng dẫn &amp; Giới thiệu chi tiết</title>
+  <style>
+    :root {
+      --bg: #ecf0f7;
+      --surface: #ffffff;
+      --surface-alt: #f3f6fc;
+      --text: #0f172a;
+      --muted: #4e5d73;
+      --border: #c9d3e6;
+      --accent: #4353ff;
+      --accent-fg: #2d3ad4;
+      --accent-soft: #dce3ff;
+      --glow: #0ea5e9;
+      --ok: #116b33;
+      --warn: #9a4304;
+      --err: #be123c;
+      --shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0e1118;
+      --surface: #171c28;
+      --surface-alt: #1f2636;
+      --text: #f4f7fc;
+      --muted: #9cacc4;
+      --border: #323c54;
+      --accent: #4355f5;
+      --accent-fg: #93a8ff;
+      --accent-soft: #1e2b5c;
+      --glow: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #fb7185;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent-fg); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, kbd {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+    }
+    kbd {
+      font-weight: 600;
+      box-shadow: 0 1px 0 var(--border);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 1.15rem;
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(180deg, #5d6eff 0%, var(--accent) 100%);
+      color: #fff;
+      font-size: 1.1rem;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), 0 3px 10px rgba(67, 85, 245, 0.35);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .search-input {
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      min-width: 240px;
+      font-size: 0.92rem;
+    }
+    .search-input:focus {
+      outline: 2px solid var(--accent);
+      border-color: var(--accent);
+    }
+    .btn {
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .layout {
+      max-width: 1320px;
+      margin: 24px auto;
+      padding: 0 20px 48px;
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+    }
+    .sidebar h3 {
+      margin: 0 0 10px;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .nav-link {
+      display: block;
+      padding: 7px 10px;
+      border-radius: 7px;
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 500;
+      margin-bottom: 2px;
+    }
+    .nav-link:hover {
+      background: var(--surface-alt);
+      text-decoration: none;
+      color: var(--accent-fg);
+    }
+    .content { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+    .hero, .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+    }
+    .hero {
+      border-top: 3px solid var(--accent);
+      background: linear-gradient(180deg, var(--surface-alt) 0%, var(--surface) 45%);
+    }
+    .hero h1 { margin: 0 0 8px; font-size: 1.85rem; }
+    .hero p { margin: 0 0 14px; color: var(--muted); font-size: 1.02rem; }
+    .meta-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent-fg);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .section h2 {
+      margin: 0 0 12px;
+      font-size: 1.32rem;
+      color: var(--accent-fg);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .section h3 { margin: 18px 0 8px; font-size: 1.06rem; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-top: 10px;
+    }
+    .card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 14px 16px;
+    }
+    .card h4 { margin: 0 0 6px; font-size: 1rem; color: var(--text); }
+    .card p, .card ul { margin: 0; color: var(--muted); font-size: 0.93rem; }
+    .card ul { padding-left: 18px; margin-top: 6px; }
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: var(--surface-alt);
+      padding: 12px 15px;
+      border-radius: 0 8px 8px 0;
+      margin: 12px 0;
+      font-size: 0.94rem;
+    }
+    .callout.warn { border-left-color: var(--warn); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.86rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    tr:hover td { background: var(--surface-alt); }
+    .tag-ok { color: var(--ok); font-weight: 600; }
+    .tag-warn { color: var(--warn); font-weight: 600; }
+    .tag-err { color: var(--err); font-weight: 600; }
+    .wireframe {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.85rem;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+      white-space: pre;
+      line-height: 1.45;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 8px;
+    }
+    .hidden-row { display: none; }
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">♪</span>
+      <span>VT Tag &amp; Rename — Hướng dẫn sử dụng chi tiết</span>
+    </div>
+    <div class="top-actions">
+      <input id="quickFilter" class="search-input" type="search" placeholder="Tìm biến %1, phím tắt, chức năng..." />
+      <button id="themeBtn" class="btn" type="button">🌙 Đổi giao diện Sáng/Tối</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <h3>Mục lục</h3>
+      <a class="nav-link" href="#gioi-thieu">1. Giới thiệu tổng quan</a>
+      <a class="nav-link" href="#bo-cuc">2. Bố cục &amp; Điều hướng</a>
+      <a class="nav-link" href="#bang-danh-sach">3. Bảng danh sách &amp; Cột</a>
+      <a class="nav-link" href="#bon-che-do">4. Bốn chế độ làm việc</a>
+      <a class="nav-link" href="#bien-mau">5. Danh sách biến mẫu (%)</a>
+      <a class="nav-link" href="#anh-bia">6. Quản lý ảnh bìa</a>
+      <a class="nav-link" href="#cong-cu-the">7. Công cụ Thẻ &amp; Đồng bộ</a>
+      <a class="nav-link" href="#doi-ten-tac-vu">8. Tác vụ, Đuôi tệp &amp; Playlist</a>
+      <a class="nav-link" href="#kiem-tra">Duyệt thay đổi và kiểm tra thư viện</a>
+      <a class="nav-link" href="#xuat-nhap">9. Xuất / Nhập Excel &amp; CSV</a>
+      <a class="nav-link" href="#tuy-chon">10. Tùy chọn &amp; Đa ngôn ngữ</a>
+      <a class="nav-link" href="#phim-tat">11. Bảng phím tắt đầy đủ</a>
+    </aside>
+
+    <main class="content">
+      <section id="gioi-thieu" class="hero">
+        <h1>VT Tag &amp; Rename</h1>
+        <p>
+          Trình biên tập thẻ nhạc (metadata tag) và tổ chức, đổi tên tệp âm thanh hàng loạt tốc độ cao,
+          hỗ trợ đầy đủ tiếng Việt có dấu (UTF-8 / Unicode), hoàn tác nhiều bước và xem trước trực tiếp trong bảng.
+        </p>
+        <div class="meta-pills">
+          <span class="pill">👤 Tác giả: Vong Tình Tán Nhân</span>
+          <span class="pill">🏪 VPP Đặng Ngoan · <a href="http://vppdangngoan.shop" target="_blank" rel="noopener">http://vppdangngoan.shop</a></span>
+          <span class="pill">🎵 MP3 · FLAC · M4A · OGG · Opus · WAV · AIFF</span>
+          <span class="pill">🌐 MusicBrainz &amp; Cover Art Archive</span>
+        </div>
+        <div class="callout">
+          <strong>Quy trình cốt lõi 4 bước:</strong>
+          Chọn thư mục nhạc ở cột trái &rarr; Chọn một hoặc nhiều tệp trong bảng giữa &rarr; Chọn chế độ ở thanh trên bảng (<em>Sửa thẻ / Đổi tên / Lấy thẻ từ tên / Tra album</em>) &rarr; Xem trước kết quả và bấm nút áp dụng (<kbd>Ctrl</kbd>+<kbd>Enter</kbd> hoặc <kbd>Ctrl</kbd>+<kbd>S</kbd>).
+        </div>
+      </section>
+
+      <section id="bo-cuc" class="section">
+        <h2>2. Bố cục giao diện &amp; Thanh công cụ</h2>
+        <div class="wireframe">┌─────────────────────────────────────────────────────────────────────────────────┐
+│ Tệp · Sửa · Xem · Thẻ · Ảnh bìa · Đổi tên · Danh sách phát · Công cụ · Trợ giúp │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│ [📂 Mở] [⟳] [↑] | [▶ Phát] [📁 Đổi tên thư mục] [⋯ Thêm] | [Địa chỉ] [Lọc] [☀/⚙] │
+│ Lọc theo [Tên bài ▾] [b* *chữ*] [Lọc!] [Ẩn] [Hiện tất cả] | Tác vụ: [...]       │
+├───────────────┬──────────────────────────────────────────┬──────────────────────┤
+│ Thư mục       │ [✎ Sửa thẻ | Ab Đổi tên | ⇢ Lấy thẻ | 🌐] │ Bảng kiểm / Công cụ  │
+│ ★ Yêu thích   │ Đã chọn N / M tệp · Chọn hết · Bỏ chọn   │ Ảnh bìa + Thẻ chi tiết│
+│ 🕘 Lịch sử    │ ┌──────────────────────────────────────┐ │ hoặc Mẫu đổi tên /   │
+│ [Thư mục con] │ │ Tên tệp │ (→ Xem trước) │ Nghệ sĩ … │ │ Phân tích / Tra album│
+│ [Phẳng]       │ └──────────────────────────────────────┘ │ [Lưu / Áp dụng]      │
+├───────────────┴──────────────────────────────────────────┴──────────────────────┤
+│ Trạng thái · Thông số tệp đang chọn (Loại | Bitrate | Thời lượng) · Tổng số tệp │
+└─────────────────────────────────────────────────────────────────────────────────┘</div>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Thanh công cụ &amp; Lọc nhanh</h4>
+            <ul>
+              <li><strong>Mở (<kbd>Ctrl</kbd>+<kbd>O</kbd>)</strong>: Chọn thư mục nhạc hoặc gõ trực tiếp đường dẫn vào ô địa chỉ (<kbd>Ctrl</kbd>+<kbd>L</kbd>).</li>
+              <li><strong>Lọc loại thẻ</strong>: Chỉ hiển thị <em>Tất cả, ID3v2, Wma, Ogg/Flac, Mp4/M4a, APEv2</em> (<kbd>Alt</kbd>+<kbd>0, 2..6</kbd>).</li>
+              <li><strong>Lọc theo cột</strong>: Hỗ trợ ký tự đại diện <code>*</code> (vd <code>*remix*</code>, <code>01*</code>). Có thể ẩn tạm các tệp đang chọn.</li>
+              <li><strong>Bảng lệnh (<kbd>Ctrl</kbd>+<kbd>K</kbd>)</strong>: Tìm mọi lệnh cực nhanh, gõ tiếng Việt <em>không dấu</em> đều ra (vd <code>doi ten</code>, <code>anh bia</code>).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Panel trái — Cây thư mục (<kbd>Ctrl</kbd>+<kbd>F8</kbd>)</h4>
+            <ul>
+              <li><strong>Yêu thích &amp; Lịch sử</strong>: Ghim thư mục hay dùng hoặc mở lại nhanh thư mục vừa duyệt.</li>
+              <li><strong>Thư mục con</strong>: Quét đệ quy toàn bộ nhạc trong các thư mục con bên dưới.</li>
+              <li><strong>Phẳng</strong>: Gom tất cả bài hát vào một danh sách phẳng (tắt đi để xem nhóm theo từng thư mục, có thể thu gọn/mở rộng từng nhóm).</li>
+              <li><strong>Kéo thả</strong>: Kéo thả thư mục hoặc tệp nhạc từ Windows Explorer thẳng vào cửa sổ để mở ngay.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="bang-danh-sach" class="section">
+        <h2>3. Bảng danh sách bài hát &amp; Tùy biến cột</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Sắp xếp, Kéo vị trí &amp; Kéo kích thước cột</h4>
+            <ul>
+              <li><strong>Sắp xếp</strong>: Bấm vào tiêu đề cột để sắp xếp tăng/giảm dần; có thể chọn <em>Cột sắp xếp phụ</em> trong menu <em>Xem</em>.</li>
+              <li><strong>Kéo di chuyển vị trí cột</strong>: Giữ chuột vào phần tiêu đề cột và kéo sang trái/phải tới vạch chèn để đổi thứ tự cột (<kbd>Esc</kbd> để hủy).</li>
+              <li><strong>Kéo đổi kích thước cột</strong>: Kéo đường phân cách giữa hai tiêu đề cột.</li>
+              <li><strong>Tự động lưu cho lần sau</strong>: Cả vị trí lẫn độ rộng từng cột được lưu tự động vào <code>settings.json</code>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Chọn tệp &amp; Biểu tượng trạng thái</h4>
+            <ul>
+              <li><strong>Chọn hàng</strong>: Bấm chọn 1 tệp, giữ <kbd>Shift</kbd> chọn dải, giữ <kbd>Ctrl</kbd> chọn rời rạc, hoặc bật <em>Dùng ô đánh dấu</em> trong menu <em>Xem</em>.</li>
+              <li><span class="tag-warn">⊘</span> Tệp chưa có thẻ (tag trống).</li>
+              <li><span class="tag-ok">↓</span> Tệp có bitrate thấp hơn ngưỡng cấu hình (mặc định &lt; 96 kbps).</li>
+              <li><span class="tag-err">●</span> Tệp MP3/APE chưa có thẻ ID3v1 (khi bật chỉ báo ID3v1).</li>
+              <li><span class="tag-err">⚠</span> Không đọc được tệp (rê chuột để xem chi tiết lỗi).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="bon-che-do" class="section">
+        <h2>4. Bốn chế độ làm việc chính</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h4>✎ Sửa thẻ (<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>F5</kbd>) — Bảng kiểm</h4>
+            <p>
+              Hiển thị toàn bộ 52 trường thẻ chia làm 6 tab: <em>Chung, Bổ sung, Bổ sung thêm, Sắp xếp, Lời bài hát, Ảnh bìa</em>.
+            </p>
+            <ul>
+              <li><strong>1 tệp</strong>: Sửa trực tiếp mọi trường, tải/lưu lời bài hát (<code>.txt</code>/<code>.lrc</code>), bấm ◀ ▶ để <em>Lưu và sang tệp trước/sau</em>.</li>
+              <li><strong>Nhiều tệp</strong>: Trường khác nhau đánh dấu <span class="tag-warn">≠</span>. Chỉ những trường bạn sửa (in đậm, có nút <code>↺</code> hoàn tác riêng) mới được ghi vào tất cả tệp đã chọn.</li>
+              <li><strong>Thể loại thông minh</strong>: Gõ tiếng Việt không dấu để lọc nhanh danh sách thể loại chuẩn và tự thêm.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Ab Đổi tên (<kbd>Ctrl</kbd>+<kbd>2</kbd> / <kbd>F4</kbd>)</h4>
+            <p>
+              Đổi tên tệp (và tạo/di chuyển vào thư mục con bằng dấu <code>\</code>) theo mẫu biến như <code>%6 - %1 - %2</code> hoặc <code>%1\%3\%6 - %2</code>.
+            </p>
+            <ul>
+              <li>Xem trước ngay ở cột <strong>→ Tên mới</strong> trong bảng.</li>
+              <li><span class="tag-warn">Cam</span>: Đã có tệp trùng tên, sẽ tự thêm <code>(1)</code> (hoặc bỏ qua nếu bật trong Tùy chọn).</li>
+              <li><span class="tag-err">Đỏ</span>: Thiếu thẻ cần thiết, trùng tên trong vùng chọn, hoặc đường dẫn vượt quá 259 ký tự.</li>
+              <li>Hỗ trợ chuẩn hóa kiểu chữ, đổi khoảng trắng sang <code>_</code>, từ điển thay thế từ và Hoàn tác (<kbd>Ctrl</kbd>+<kbd>Z</kbd>).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>⇢ Lấy thẻ từ tên (<kbd>Ctrl</kbd>+<kbd>3</kbd> / <kbd>Shift</kbd>+<kbd>F4</kbd>)</h4>
+            <p>
+              Tách thông tin từ tên tệp (và tên thư mục cha nếu mẫu có <code>\</code>) để điền ngược vào thẻ nhạc.
+            </p>
+            <ul>
+              <li>Dùng <code>%d</code> để bỏ qua phần chữ thừa trong tên tệp (vd <code>%6 %d - %2</code>).</li>
+              <li>Tự động bỏ phần mở rộng, tùy chọn đổi dấu <code>_</code> thành khoảng trắng và chuẩn hóa kiểu chữ.</li>
+              <li>Xem trước kết quả từng trường ngay trong bảng trước khi bấm <strong>Ghi thẻ</strong>.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>🌐 Tra album (<kbd>Ctrl</kbd>+<kbd>4</kbd> / <kbd>F10</kbd> / <kbd>F9</kbd>)</h4>
+            <p>
+              Tra cứu thông tin album chính xác từ cơ sở dữ liệu <strong>MusicBrainz</strong> và tải ảnh bìa từ <strong>Cover Art Archive</strong>.
+            </p>
+            <ul>
+              <li>Tìm theo <em>Nghệ sĩ / Album / Năm</em> (<kbd>F10</kbd>) hoặc tra tự động theo <em>độ dài từng bài hát</em> (<kbd>F9</kbd>, tương tự freedb).</li>
+              <li>Cột <strong>→ Bài trong album</strong> hiển thị bài khớp theo thứ tự danh sách (sắp xếp lại bảng theo <em>Số bài</em> hoặc <em>Tên tệp</em> nếu cần đổi thứ tự ghép).</li>
+              <li>Cho phép chọn từng trường muốn ghi và chạy tiếp một <em>Tác vụ đổi tên</em> ngay sau khi ghi xong.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="bien-mau" class="section">
+        <h2>5. Danh sách đầy đủ các Biến mẫu (%)</h2>
+        <p>Sử dụng trong chế độ <em>Ab Đổi tên</em>, <em>⇢ Lấy thẻ từ tên</em>, <em>Đổi tên thư mục</em>, <em>Tác vụ</em> và <em>Trình soạn mẫu</em>:</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Biến</th>
+              <th>Ý nghĩa</th>
+              <th>Dùng khi Đổi tên</th>
+              <th>Dùng khi Lấy thẻ từ tên</th>
+            </tr>
+          </thead>
+          <tbody id="varsBody">
+            <tr><td><code>%1</code></td><td>Nghệ sĩ (Artist)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%2</code></td><td>Tên bài (Title)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%3</code></td><td>Album</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%4</code></td><td>Năm (Year)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%5</code></td><td>Thể loại (Genre)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%6</code></td><td>Số bài (Track #)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%9</code></td><td>Ghi chú (Comment)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%aa</code></td><td>Nghệ sĩ album (Album Artist)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%#</code></td><td>Số đĩa (Disc #)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%b</code></td><td>BPM</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%cp</code></td><td>Nhạc sĩ (Composer)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%co</code></td><td>Nhạc trưởng (Conductor)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%md</code></td><td>Tâm trạng (Mood)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%lb</code></td><td>Hãng đĩa (Label)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%rb</code></td><td>Remix bởi (Remixed by)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%rt</code></td><td>Thời gian phát hành (Release Time)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%key</code></td><td>Khóa nhạc (Initial Key)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%swt</code> / <code>%eid</code> / <code>%snr</code> / <code>%enr</code></td><td>Tên chương trình / Episode ID / Số mùa / Số tập (Podcast/Video)</td><td>Có</td><td>Có</td></tr>
+            <tr><td><code>%d</code></td><td>Bỏ qua một đoạn ký tự không cần lấy</td><td>—</td><td>Có</td></tr>
+            <tr><td><code>%7</code> / <code>%8</code> / <code>%0</code> / <code>%t</code></td><td>Tên tệp gốc / Số thứ tự tệp / Bitrate / Thời lượng</td><td>Có</td><td>—</td></tr>
+            <tr><td><code>%ext</code> / <code>%khz</code> / <code>%dbit</code> / <code>%enc</code> / <code>%rnd</code></td><td>Phần mở rộng / Tần số mẫu / Độ sâu bit / Bộ mã hóa / Số ngẫu nhiên</td><td>Có</td><td>—</td></tr>
+            <tr><td><code>\</code></td><td>Phân tách tạo hoặc khớp thư mục (vd <code>%1\%3\%6 - %2</code>)</td><td>Có</td><td>Có</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="anh-bia" class="section">
+        <h2>6. Quản lý Ảnh bìa (Cover Art)</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Ảnh bìa trong thẻ nhạc &amp; Ảnh thư mục</h4>
+            <ul>
+              <li>Bấm trực tiếp vào hình ảnh ở đầu <strong>Bảng kiểm</strong> để mở nhanh tab <em>Ảnh bìa</em>.</li>
+              <li><strong>Kéo thả ảnh</strong> (JPG, PNG, GIF, BMP) vào cửa sổ khi đang mở tab <em>Ảnh bìa</em> để gắn ngay cho 1 hoặc nhiều tệp đang chọn.</li>
+              <li>Quản lý ảnh thư mục (<code>folder.jpg</code> / <code>folder.png</code>): nạp từ máy, xóa vào Thùng rác, hoặc chuyển đổi qua lại giữa ảnh thẻ và ảnh thư mục.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Công cụ xử lý hàng loạt (Menu Ảnh bìa)</h4>
+            <ul>
+              <li><strong>Gắn ảnh thư mục vào thẻ tệp</strong> / <strong>Trích ảnh từ thẻ ra thư mục</strong>.</li>
+              <li><strong>Xóa ảnh bìa thư mục</strong> ở tất cả thư mục được chọn.</li>
+              <li><strong>Thu nhỏ ảnh bìa tệp / thư mục</strong>: giới hạn kích thước tối đa, chỉnh chất lượng JPEG và tùy chọn tự chuyển sang JPEG khi gắn ảnh mới.</li>
+              <li><strong>Tìm ảnh bìa trên mạng</strong>: mở nhanh trang tìm kiếm ảnh theo Nghệ sĩ &amp; Album.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="cong-cu-the" class="section">
+        <h2>7. Công cụ Thẻ, Hoàn tác &amp; Đồng bộ ID3</h2>
+        <ul>
+          <li><strong>Đánh số bài tự động (<kbd>Ctrl</kbd>+<kbd>T</kbd>)</strong> và <strong>Định dạng số bài</strong> (<code>x</code>, <code>0x</code>, <code>00x</code>, <code>xx/xx</code>, <code>xx</code>), tự động điền số tập.</li>
+          <li><strong>Sao chép / Dán thẻ</strong> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, dán hàng loạt <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> có chọn bỏ qua trường không muốn ghi đè).</li>
+          <li><strong>Chép &amp; Hoán đổi trường</strong>: chép từ trường này sang trường khác, hoặc hoán đổi nhanh <em>Nghệ sĩ ↔ Tên bài</em>, <em>Nghệ sĩ ↔ Album</em>, <em>Album ↔ Tên bài</em> hay cặp trường tùy chọn.</li>
+          <li><strong>Làm sạch &amp; Công cụ Nghệ sĩ</strong>: bỏ khoảng trắng thừa đầu/cuối, xử lý chữ <code>"The"</code> (<em>"The Artist" ↔ "Artist, The"</em>) và đảo <em>"Tên Họ ↔ Họ, Tên"</em>.</li>
+          <li><strong>Thuật sĩ đồng bộ thẻ MP3 (<kbd>F11</kbd>)</strong>: đồng bộ dữ liệu qua lại giữa ID3v1 và ID3v2.</li>
+          <li><strong>Hoàn tác (<kbd>Ctrl</kbd>+<kbd>Z</kbd>)</strong>: giữ tối đa 30 đợt sửa trường thẻ và đổi tên tệp trong thư mục đang mở. Dùng <kbd>Ctrl</kbd>+<kbd>Y</kbd> để làm lại. Trong ô nhập, các phím này ưu tiên văn bản. Tải lại hoặc đổi thư mục sẽ xóa lịch sử trong bộ nhớ.</li>
+        </ul>
+      </section>
+
+      <section id="sao-luu" class="section">
+        <h3>Sao lưu và khôi phục</h3>
+        <p>Trong <strong>Tùy chọn → Sao lưu</strong>, chọn thư mục lưu trữ hoặc dùng thư mục Safety cạnh settings.json. Mặc định ứng dụng sao lưu nguyên tệp trước khi ghi thẻ, ảnh nhúng, đồng bộ ID3, hoàn tác hoặc làm lại thẻ. Bản sao có cả âm thanh, có thể chiếm nhiều dung lượng và chứa dữ liệu riêng tư. Di chuột lên nút Lưu ở Bảng kiểm để xem dung lượng ước tính.</p>
+        <p>Giới hạn mặc định là 4096 MiB. Khi không thể tạo hoặc xác minh bản sao, ứng dụng bỏ qua tệp đó. Hãy tăng giới hạn hoặc dọn các bản cũ. Mốc 30 ngày chỉ đánh dấu mục có thể dọn. Chọn đúng bộ lọc và xác nhận trước khi dọn. Thư mục mới không tự nhập dữ liệu cũ. Chọn lại thư mục cũ để truy cập các bản lưu trước.</p>
+        <ol>
+          <li>Vào <strong>Tệp → Khôi phục từ bản sao</strong>. Lọc theo ngày UTC, tên tệp, thư mục hoặc mã đợt.</li>
+          <li>Chọn một bản rồi bấm <strong>So sánh và khôi phục</strong>. Nếu tệp đã đổi tên hoặc di chuyển, bấm <strong>Chọn tệp đích</strong> để tìm đúng tệp cùng định dạng.</li>
+          <li>Chọn từng trường và ảnh cần phục hồi. Giá trị trống sẽ xóa trường hiện tại. Kiểm tra đường dẫn rồi đánh dấu xác nhận. Tùy chọn thay toàn bộ tệp sẽ thay cả âm thanh, yêu cầu bật sao lưu và xóa lịch sử trong phiên của tệp đó.</li>
+        </ol>
+        <p><strong>Tệp → Nhật ký thao tác</strong> hiển thị trạng thái theo tệp. Bấm mã đợt để lọc, chọn Chỉ hiện lỗi, mở thư mục hoặc xuất CSV. Thử lại áp dụng cho lượt sửa trường thẻ còn dữ liệu trong phiên và đúng danh tính tệp. Đợt bị ngắt cần kiểm tra thủ công. Ứng dụng không tự chạy lại.</p>
+        <p>Ctrl+Z không khôi phục tệp đã xóa, sao chép hoặc di chuyển độc lập, tên thư mục, ảnh bìa và thao tác xóa thẻ. Dùng bản sao cho thẻ và ảnh nhúng, Thùng rác cho tệp đã xóa. Ảnh rời của thư mục không nằm trong bản sao âm thanh.</p>
+        <p>Trong <strong>Tùy chọn → Danh sách tệp</strong>, bật chọn cả dòng hoặc chỉ bấm cột đầu. Bật tự căn cột khi mở thư mục hoặc chọn <strong>Xem → Căn vừa các cột</strong> để đo lại theo tối đa 80 tệp đầu tiên. Các tùy chọn cũ ép ASCII và tên bài đánh giá được giữ trong cấu hình để tương thích.</p>
+      </section>
+
+      <section id="doi-ten-tac-vu" class="section">
+        <h2>8. Đổi tên nâng cao, Tác vụ &amp; Danh sách phát</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h4>Đổi tên thư mục &amp; Tác vụ (Actions)</h4>
+            <ul>
+              <li><strong>Sửa tên tệp đơn</strong> (<kbd>F2</kbd> / <kbd>F6</kbd>) và <strong>Đổi tên thư mục</strong> (<kbd>F7</kbd>) theo mẫu biến.</li>
+              <li><strong>Quản lý tác vụ</strong> cho phép thêm, sắp xếp, bật tắt và nhân bản bước. Mẫu tên tệp và thư mục cũ chạy cuối cùng. Bấm <strong>Đồng ý</strong> để lưu hoặc xuất JSON để dùng trên máy khác.</li>
+              <li>Chọn tệp rồi mở <strong>Tìm và thay thế</strong> trong menu Đổi tên. Chọn trường thẻ hoặc tên tệp không gồm đuôi. Ví dụ, bật Regex, tìm <code>^(\d+) - (.+)$</code> và thay bằng <code>$2 ($1)</code> để đổi <em>01 - Mùa hè.mp3</em> thành <em>Mùa hè (01).mp3</em>. Giới hạn kết quả mỗi trường là 64 KiB.</li>
+              <li><strong>Xem trước thao tác</strong> cho biết các giá trị và đường dẫn sẽ ghi. Hủy để sửa bản nháp. Áp dụng chạy một lần, không tự lưu bản nháp. Các bước được tính trên dữ liệu tạm, sau đó ứng dụng ghi thẻ, đổi tên tệp rồi đổi tên thư mục. Nếu gặp lỗi, những thay đổi đã ghi vẫn được giữ.</li>
+              <li><strong>Đổi đuôi tệp</strong>: chuyển đổi hàng loạt <code>.mp4 &rarr; .m4a</code> hoặc <code>.mp4/.m4a/.m4p &rarr; .m4b</code> (audiobook).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h4>Danh sách phát (.m3u8 / .m3u)</h4>
+            <ul>
+              <li>Hỗ trợ ghi chuẩn <strong>UTF-8 (<code>.m3u8</code>)</strong> mặc định để hiển thị đúng tiếng Việt có dấu.</li>
+              <li><strong>Lưu nhanh</strong> cho tệp đã chọn (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>) hoặc toàn bộ danh sách (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd>) theo mẫu tên tự động.</li>
+              <li>Tùy chỉnh dòng thông tin <code>#EXTINF</code>, đường dẫn tương đối/tuyệt đối và thư mục lưu mặc định.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="phan-tich" class="section">
+        <h3>Phân tích BPM và ReplayGain</h3>
+        <p>Trong Tùy chọn, thêm các cột Bộ mã hóa âm thanh, Kiểu bitrate, Số kênh, Tần số lấy mẫu và Độ sâu bit. Dấu — nghĩa là chưa xác định được giá trị. Khi xuất bảng, giá trị chưa biết được để trống.</p>
+        <ol>
+          <li>Cài FFmpeg trong PATH hoặc đặt biến TAGRENAME_FFMPEG trỏ tới chương trình. Chọn tệp rồi mở <strong>Công cụ → Phân tích BPM và ReplayGain</strong>. Phân tích chạy cục bộ. Nhấn Dừng để hủy trước khi ghi.</li>
+          <li>Dùng ▶ để nghe tệp bằng trình phát đã cấu hình. Bấm ½, ×2 hoặc sửa trực tiếp BPM. Nhịp thay đổi hoặc độ tin cậy dưới 60% không được chọn sẵn. Giá trị 0 nghĩa là chưa có đề xuất. BPM dựa trên tối đa 3 phút đầu nên có thể bị ảnh hưởng bởi đoạn mở đầu hoặc thay đổi nhịp về sau.</li>
+          <li>Mức chỉnh bài giúp trình phát có hỗ trợ ReplayGain cân bằng âm lượng. Mức chỉnh album giữ chênh lệch giữa các bài. Chọn trọn album có cùng tên album và nghệ sĩ album. Kiểm tra số thứ tự bài, đĩa và tổng số. Nếu thiếu thông tin tổng, chỉ xác nhận khi biết đã chọn đủ. Đỉnh mẫu là biên độ tuyến tính, không phải đỉnh thực nội suy.</li>
+          <li>Bấm <strong>Duyệt thay đổi</strong>, kiểm tra từng trường rồi áp dụng. Đóng bảng hoặc bỏ chọn trường để giữ nguyên. Dùng Hoàn tác sau khi lưu nếu cần. Chỉ các thẻ thay đổi, ứng dụng không khuếch đại hay mã hóa lại âm thanh.</li>
+        </ol>
+        <p>Hỗ trợ phân tích mono và stereo từ 8 đến 192 kHz. Đã kiểm tra ghi lại MP3, FLAC và M4A. Định dạng khác tùy thuộc FFmpeg và khả năng lưu thẻ. Những tệp không giải mã được sẽ được báo riêng.</p>
+      </section>
+      <section id="nhan-dien" class="section">
+        <h3>Nhận diện, ghép bài và duyệt ảnh</h3>
+        <p>Chọn tệp của một album rồi nhấn F10. F9 chuẩn bị tra theo thời lượng. Đọc thông báo dữ liệu và cho phép tra trong bảng khi muốn kết nối. Nếu không muốn gửi dữ liệu, bỏ qua và quay về chế độ Thẻ. Khi hủy, kết quả đến muộn sẽ bị bỏ qua.</p>
+        <ul>
+          <li>Để dùng AcoustID, cần FFmpeg trên PATH hoặc đặt biến môi trường TAGRENAME_FFMPEG trỏ tới tệp thực thi. Bản dựng cần khóa ứng dụng do nhà phát triển đăng ký trong ACOUSTID_APP_KEY. Khởi động lại sau khi thay đổi. Không điền khóa vào mẫu tác vụ. Chỉ sử dụng dịch vụ miễn phí cho mục đích phi thương mại.</li>
+          <li>Nhận diện dùng tệp đầu tiên trong vùng chọn. Máy tính giải mã tối đa 120 giây và chỉ gửi dấu vân tay cùng thời lượng. Định dạng tùy bản FFmpeg. Bài dưới 8 giây, tệp hỏng hoặc kết quả mơ hồ cần tìm theo tên. Xóa biến khóa để tắt nhận diện.</li>
+          <li>Chọn bản phát hành rồi tải album. Mở Ghép tệp với bài trong album để đổi bài hoặc bỏ qua các hàng chưa chắc chắn. Có thể chuyển sang thứ tự hiện tại để ghép theo danh sách. Kiểm tra cột xem trước và duyệt thay đổi trước khi lưu.</li>
+          <li>Tải ảnh bìa rồi dùng ◀ và ▶ để xem các ảnh. Chỉ dùng ảnh có quyền sử dụng. Chấp nhận JPEG hoặc PNG tối đa 20 MiB, mỗi chiều không quá 6.000 px và giới hạn bộ nhớ giải mã 96 MiB. Lưu ảnh riêng tạo bản mới. Khi ghi thẻ, bỏ chọn lưu thêm trong thư mục nếu chỉ cần nhúng. Nếu tên đã tồn tại, chọn tên khác. Dùng hoàn tác hoặc bản sao lưu để phục hồi thẻ. Tệp ảnh riêng cần quản lý riêng.</li>
+        </ul>
+        <h3>Lời bài hát có mốc thời gian</h3>
+        <p>Chọn một tệp rồi vào Công cụ → Lời bài hát có mốc thời gian · LRC. Nhập tệp UTF-8 tối đa 2 MiB hoặc soạn mới. Có thể nhập <code>[00:10.00][01:20.50]Câu hát lặp lại</code>. Sửa các dòng báo sai rồi xuất sang tên mới. Trình sửa không ghi vào thẻ lời thường và không kết nối mạng.</p>
+      </section>
+      <section id="ngon-ngu" class="section">
+        <h3>Quy tắc ngôn ngữ</h3>
+        <p>Chọn tệp rồi vào <strong>Đổi tên → Quy tắc ngôn ngữ</strong>. Chọn một trường hoặc phần tên tệp trước đuôi cho mỗi bước. Cuộn trong danh sách bước để thấy từ điển. Dùng <strong>Xem trước thao tác</strong> để so sánh từng giá trị trước khi ghi.</p>
+        <ul>
+          <li>Chỉ chọn VNI Windows hoặc TCVN3 nếu biết bảng mã nguồn. Mặc định, ứng dụng chuyển văn bản đang hiển thị. Đọc byte gốc ID3v1 áp dụng cho tên bài, nghệ sĩ, album và nhận xét. Nếu byte đã mất, cần tìm bản gốc. Hãy kiểm tra cả chữ hoa của các phông TCVN3 cũ.</li>
+          <li>Unicode NFC ghép dấu. Mỗi bộ Việt, Hoa, Nhật, Hàn có tùy chọn khoảng trắng, dấu câu và từ điển riêng. Nhập một tên chuẩn mỗi dòng hoặc dùng <code>son tung mtp=Sơn Tùng M-TP</code>. Chỉ khớp toàn bộ giá trị hoặc từng nghệ sĩ sau khi tách. Chọn tên tệp để bật bỏ dấu. Nên đặt bước này sau mẫu đổi tên.</li>
+          <li>Với <code>A feat. B - Tên bài (Live)</code>, lấy thẻ từ tên bằng <code>%1 - %2</code>. Thêm bước Nghệ sĩ và bật feat. để được <code>A; B</code>. Thêm bước Tên bài để ghi Remix, Live, Cover, Karaoke hoặc Beat vào trường Nhóm còn trống. Tiêu đề vẫn giữ phiên bản. Hậu tố chỉ bị bỏ khi khớp đúng chuỗi bạn nhập.</li>
+          <li>Nhấn Đồng ý để lưu bộ quy tắc vào tác vụ. Có thể xuất JSON để dùng lại.</li>
+        </ul>
+      </section>
+      <section id="kiem-tra" class="section">
+        <h2>Duyệt thay đổi và kiểm tra thư viện</h2>
+        <h3>Kiểm tra trước khi ghi</h3>
+        <p>Khi sửa thẻ hàng loạt, lấy thẻ từ tên, nhập bảng tính hoặc ghi album, hãy đối chiếu cột Hiện tại và Đề xuất. Mỗi dòng là một trường. Ô chọn cạnh tên tệp áp dụng cho cả tệp. Ô cạnh tên trường chỉ áp dụng cho trường đó. Dùng <strong>Trường cho mọi tệp</strong> để bỏ một trường trên cả đợt.</p>
+        <p><strong>Xóa trường</strong> nghĩa là giá trị sẽ bị xóa. <strong>Quy tắc lưu</strong> đánh dấu giá trị được ứng dụng tự điều chỉnh. Bộ lọc chỉ thay đổi phần hiển thị. Kiểm tra tổng số tệp trên nút Áp dụng trước khi bấm. Hủy để quay lại mà chưa ghi. Nếu tệp đã đổi, hãy tải lại và duyệt lại.</p>
+        <p>Khi tra album có ảnh, bấm <strong>So sánh ảnh</strong> để đối chiếu ảnh đang có và ảnh mới. Duyệt ảnh cũng lưu ảnh rời của thư mục. Bỏ chọn ảnh ở mọi tệp để chỉ cập nhật văn bản.</p>
+        <h3>Công cụ → Kiểm tra thư viện</h3>
+        <ol>
+          <li>Chọn Vùng chọn, Thư mục hiện tại hoặc Gồm thư mục con. Chọn Album, Đĩa đơn hoặc Podcast rồi chỉnh các trường bắt buộc. Bấm Quét.</li>
+          <li>Chọn nhóm lỗi để đánh dấu các tệp liên quan. Ở chế độ Album, bật Số bài để phát hiện số trùng hoặc khuyết theo album và đĩa. Khi không có nghệ sĩ album, ứng dụng dùng thư mục để phân nhóm. Nếu chỉ quét một phần album, có thể thấy khoảng trống thuộc những bài nằm ngoài phạm vi.</li>
+          <li>Với nhóm thiếu trường, nhập hoặc sửa giá trị gợi ý rồi bấm Duyệt thay đổi. Để sửa riêng từng bài, chọn <strong>Chọn trong danh sách tệp</strong>. Bấm Xuất CSV để lưu báo cáo UTF-8.</li>
+        </ol>
+        <h3>Công cụ → Tìm nhạc trùng</h3>
+        <p>Nhóm giống hệt đã được đối chiếu từng byte. Nhóm có thể trùng chỉ dựa vào tiêu đề, nghệ sĩ và thời lượng (mặc định lệch tối đa 2 giây). Nên nghe thử trước khi quyết định. Liên kết cứng cùng trỏ tới một tệp nên ứng dụng khóa ô Di chuyển của các mục đó.</p>
+        <p>Chọn đúng một bản Giữ lại. Đánh dấu từng bản cần chuyển, chọn thư mục khác rồi xác nhận. Ứng dụng không tự xóa hoặc ghi đè tên có sẵn. Ctrl+Z không hoàn tác việc di chuyển. Quét lại để cập nhật kết quả.</p>
+      </section>
+
+      <section id="xuat-nhap" class="section">
+        <h2>9. Xuất / Nhập Excel, CSV &amp; Văn bản (<kbd>F12</kbd>)</h2>
+        <ul>
+          <li><strong>Xuất dữ liệu</strong>: hỗ trợ <strong>XLSX (Excel)</strong>, <strong>CSV</strong>, <strong>HTML</strong>, <strong>XML</strong> và <strong>Văn bản phân cách bằng Tab</strong>; tùy chọn chọn lọc các cột muốn xuất.</li>
+          <li>CSV dùng UTF-8, dấu phẩy và tiêu đề tiếng Anh. Ô trống của cột thẻ đã khai báo có thể xóa giá trị cũ. Bỏ chọn cột khi duyệt nếu muốn giữ nguyên.</li>
+          <li><strong>Nhập Excel và CSV (<code>.xlsx</code>, <code>.xls</code>, <code>.ods</code>, <code>.csv</code>)</strong>: đối chiếu bài hát dựa trên cột <code>Path</code> hoặc <code>File name</code> (tiêu đề cột giữ nguyên tiếng Anh chuẩn khi xuất để nhập lại chính xác), áp dụng cho toàn bộ tệp khớp hoặc chỉ các tệp đang chọn.</li>
+        </ul>
+      </section>
+
+      <section id="tuy-chon" class="section">
+        <h2>10. Tùy chọn chương trình (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>)</h2>
+        <p>Bật <strong>Theo dõi thư mục hiện tại</strong> ở trang tùy chọn danh sách tệp để quét nền khoảng 2 giây một lần. Nếu đang sửa thẻ, hãy lưu hoặc bỏ thay đổi để cập nhật danh sách. Với ổ mạng chậm, có thể tắt theo dõi và dùng Làm mới thủ công.</p>
+        <p>Hộp thoại Tùy chọn gồm 9 nhóm thiết lập (tự động lưu vào <code>%APPDATA%\TagRenameRebuild\settings.json</code>):</p>
+        <table>
+          <thead>
+            <tr><th>Trang</th><th>Thiết lập nổi bật</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Chung</strong></td><td>Giữ ngày giờ tệp khi lưu thẻ, cỡ chữ giao diện, chế độ Sáng/Tối/Theo Windows, Phím tắt kiểu cũ, Ngôn ngữ (Tiếng Việt / English), thư mục khởi động.</td></tr>
+            <tr><td><strong>Danh sách tệp</strong></td><td>Tự chọn tệp khi bấm thư mục, chế độ ô đánh dấu, màu nền hàng/bitrate thấp, ẩn đuôi tệp, chỉ báo ID3v1.</td></tr>
+            <tr><td><strong>Cột danh sách</strong></td><td>Ẩn/hiện các cột muốn hiển thị và khôi phục bố cục cột mặc định.</td></tr>
+            <tr><td><strong>Trình phát</strong></td><td>Chỉ định trình phát nhạc ngoài (<code>.exe</code>) hoặc dùng trình phát mặc định của hệ thống.</td></tr>
+            <tr><td><strong>Nhập từ web</strong></td><td>Tên tệp ảnh bìa thư mục, mẫu tìm ảnh trên web, định dạng số bài <code>xx/xx</code>, chép Nghệ sĩ sang Nghệ sĩ album.</td></tr>
+            <tr><td><strong>Danh sách phát</strong></td><td>Mẫu tên playlist, định dạng <code>EXTINF</code>, lưu UTF-8 <code>.m3u8</code>, đường dẫn đầy đủ.</td></tr>
+            <tr><td><strong>Chuỗi đổi tên</strong></td><td>Bảng thay thế từ tự động khi đổi tên (không phân biệt hoa thường) &amp; danh sách từ giữ nguyên kiểu chữ (vd <code>.mp3</code>, <code>DJ</code>).</td></tr>
+            <tr><td><strong>Thẻ</strong></td><td>Tự chép Artist &rarr; Album Artist, <em>Various Artists</em> cho tuyển tập, vùng đệm ID3v2 (KiB), tự thu nhỏ ảnh bìa khi gắn.</td></tr>
+            <tr><td><strong>Nâng cao</strong></td><td>Chế độ sửa thẻ kiểu DJ (đưa Hãng đĩa &amp; Remixed by ra tab Chung), hoán đổi Bản quyền ↔ Nghệ sĩ album, chính sách xử lý ID3v1 khi lưu ID3v2/APE.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="phim-tat" class="section">
+        <h2>11. Bảng Phím tắt đầy đủ</h2>
+        <div class="callout warn">
+          Mặc định <kbd>Ctrl</kbd>+<kbd>S</kbd> dùng để <strong>Lưu / Áp dụng</strong> chế độ hiện tại và <kbd>Ctrl</kbd>+<kbd>P</kbd> để <strong>Phát</strong>. Nếu bật <em>"Phím tắt kiểu cũ"</em> trong Tùy chọn → Chung, <kbd>Ctrl</kbd>+<kbd>S</kbd> sẽ phát các tệp đã chọn.
+        </div>
+        <table>
+          <thead>
+            <tr><th>Phím tắt</th><th>Chức năng</th></tr>
+          </thead>
+          <tbody id="shortcutsBody">
+            <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>Mở Bảng lệnh — tìm nhanh mọi lệnh (hỗ trợ tiếng Việt không dấu)</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Lưu thẻ hoặc Áp dụng chế độ hiện tại</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>4</kbd></td><td>Chuyển nhanh 4 chế độ: Sửa thẻ, Đổi tên, Lấy thẻ từ tên, Tra album</td></tr>
+            <tr><td><kbd>F5</kbd> / <kbd>Enter</kbd></td><td>Mở Bảng kiểm và đặt con trỏ vào trường đầu tiên</td></tr>
+            <tr><td><kbd>F4</kbd> / <kbd>Shift</kbd>+<kbd>F4</kbd></td><td>Chuyển sang chế độ Đổi tên / Lấy thẻ từ tên tệp</td></tr>
+            <tr><td><kbd>F9</kbd> / <kbd>F10</kbd></td><td>Tra album theo độ dài bài / Tra album trên mạng</td></tr>
+            <tr><td><kbd>F2</kbd> / <kbd>F6</kbd> / <kbd>F7</kbd></td><td>Sửa tên tệp hiện tại / Đổi tên thư mục hiện tại</td></tr>
+            <tr><td><kbd>F8</kbd> / <kbd>Ctrl</kbd>+<kbd>F8</kbd></td><td>Ẩn/hiện panel bên phải / Ẩn/hiện cây thư mục bên trái</td></tr>
+            <tr><td><kbd>F11</kbd> / <kbd>F12</kbd></td><td>Đồng bộ thẻ MP3 / Xuất-Nhập Excel &amp; CSV</td></tr>
+            <tr><td><kbd>F1</kbd></td><td>Mở cửa sổ xem nhanh Phím tắt</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Làm lại thao tác vừa hoàn tác</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Hoàn tác lần đổi tên hoặc sửa thẻ gần nhất</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Mở thư mục / Nhảy tới thanh địa chỉ</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd></td><td>Làm mới danh sách tệp / Làm mới cây thư mục</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>Chọn tất cả / Bỏ chọn tất cả / Đảo vùng chọn</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Tìm kiếm trong danh sách / Tự điền số bài</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>V</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd></td><td>Sao chép thẻ / Dán thẻ / Dán vào mọi tệp đã chọn</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>P</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd></td><td>Phát các tệp đã chọn / Phát cả thư mục hiện tại</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd> / <kbd>Q</kbd></td><td>Lưu nhanh danh sách phát (tệp đã chọn / tất cả tệp)</td></tr>
+            <tr><td><kbd>Alt</kbd>+<kbd>0, 2..6</kbd></td><td>Lọc nhanh theo loại thẻ (Tất cả, ID3v2, Wma, Ogg/Flac, Mp4, APEv2)</td></tr>
+            <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd></td><td>Đưa bài hát lên / xuống trong danh sách</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd> / <kbd>Del</kbd></td><td>Mở Tùy chọn / Xóa tệp vào Thùng rác</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer>
+        <strong>VT Tag &amp; Rename</strong> · Tác giả: <strong>Vong Tình Tán Nhân</strong> ·
+        <a href="http://vppdangngoan.shop" target="_blank" rel="noopener">VPP Đặng Ngoan (http://vppdangngoan.shop)</a>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    const btn = document.getElementById("themeBtn");
+    const root = document.documentElement;
+    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      root.setAttribute("data-theme", "dark");
+    }
+    btn.addEventListener("click", () => {
+      const dark = root.getAttribute("data-theme") === "dark";
+      root.setAttribute("data-theme", dark ? "light" : "dark");
+    });
+
+    const q = document.getElementById("quickFilter");
+    q.addEventListener("input", () => {
+      const term = q.value.trim().toLowerCase();
+      document.querySelectorAll("tbody tr").forEach((tr) => {
+        const match = !term || tr.textContent.toLowerCase().includes(term);
+        tr.classList.toggle("hidden-row", !match);
+      });
+    });
+  </script>
+</body>
+</html>
