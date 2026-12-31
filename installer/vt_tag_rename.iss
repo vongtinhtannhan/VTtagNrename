@@ -1,6 +1,6 @@
 ﻿; Inno Setup script for VT Tag & Rename
 #define MyAppName "VT Tag & Rename"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "Vong Tình Tán Nhân · VPP Đặng Ngoan"
 #define MyAppURL "http://vppdangngoan.shop"
 #define MyAppExeName "tagrename.exe"

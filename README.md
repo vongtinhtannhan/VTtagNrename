@@ -1,6 +1,6 @@
 # VT Tag & Rename
 
-Ứng dụng Windows để sửa thẻ nhạc và đổi tên tệp theo mẫu. Phiên bản hiện tại là **1.0.1**.
+Ứng dụng Windows để sửa thẻ nhạc và đổi tên tệp theo mẫu. Phiên bản hiện tại là **1.1.0**.
 
 ![Ảnh giao diện VT Tag & Rename](shots/vi.png)
 
@@ -15,7 +15,7 @@
 
 ## Cài đặt
 
-Tải [bộ cài Windows phiên bản mới nhất](https://github.com/vongtinhtannhan/VTtagNrename/releases/latest/download/VT_TagRename_Setup_1.0.1.exe). Bộ cài cho phép tạo lối tắt Desktop và thêm lệnh mở thư mục từ menu chuột phải.
+Tải [bộ cài Windows phiên bản mới nhất](https://github.com/vongtinhtannhan/VTtagNrename/releases/latest/download/VT_TagRename_Setup_1.1.0.exe). Bộ cài cho phép tạo lối tắt Desktop và thêm lệnh mở thư mục từ menu chuột phải.
 
 Xem [hướng dẫn sử dụng](docs/huong_dan.html) để biết thêm chi tiết.
 Các ghi chú kỹ thuật được liệt kê trong [danh mục tài liệu](docs/README.md).
