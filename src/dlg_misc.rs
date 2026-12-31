@@ -252,6 +252,11 @@ impl App {
             open = false;
         }
         if ok {
+            // The list can't be read again while tag edits wait; keep it and the switch together.
+            let blocked = d.draft.search_subfolders != self.s.search_subfolders && self.inspector_has_edits();
+            if blocked {
+                d.draft.search_subfolders = self.s.search_subfolders;
+            }
             let reload = d.draft.search_subfolders != self.s.search_subfolders;
             if d.draft.columns != self.s.columns || d.draft.column_widths != self.s.column_widths {
                 self.table_rev += 1;
@@ -260,6 +265,7 @@ impl App {
             self.reset_usage();
             self.s = d.draft;
             crate::i18n::set_lang(crate::i18n::Lang::from_code(&self.s.language));
+            if blocked { self.dlg.message = Some(tr("Save or discard pending edits first.").into()); }
             if let Err(e) = self.s.save() { self.dlg.message = Some(e.to_string()); }
             self.rows_dirty = true;
             self.folder_cover.key.clear();
@@ -313,7 +319,7 @@ impl App {
                     ui.label(tr("Action name:"));
                     ui.text_edit_singleline(&mut a.name);
                     crate::automation::edit_steps(ui,a);
-                    if ui.add(crate::theme::primary(ui,tr("Action preview"))).clicked(){preview=Some(a.clone())}
+                    if crate::theme::add_primary(ui, tr("Action preview")).clicked(){preview=Some(a.clone())}
                     ui.checkbox(&mut a.use_file_mask, tr("File name mask:"));
                     ui.horizontal(|ui| {
                         ui.add_enabled(a.use_file_mask, egui::TextEdit::singleline(&mut a.file_mask).desired_width(200.0));

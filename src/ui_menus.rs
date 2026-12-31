@@ -1,7 +1,6 @@
 //! Main menu, toolbars (main, mode, track #, address, filters, rename actions) and status bar.
 
 use crate::app::App;
-use crate::dialogs::*;
 use eframe::egui::{self, Context, Key, RichText, Ui};
 use std::path::PathBuf;
 use crate::i18n::{tr, tr_any, trf};
@@ -79,8 +78,9 @@ impl App {
             ui.checkbox(&mut self.s.show_actions_bar, tr("Rename Actions"));
         });
         ui.separator();
-        if ui.checkbox(&mut self.s.search_subfolders, tr("Search Subfolders")).changed() {
-            self.reload();
+        let mut sub = self.s.search_subfolders;
+        if ui.checkbox(&mut sub, tr("Search Subfolders")).changed() {
+            self.set_subfolders(sub);
         }
         if ui.checkbox(&mut self.s.flat_list, tr("Flat File List")).changed() {
             self.rows_dirty = true;
@@ -88,7 +88,7 @@ impl App {
         if ui.checkbox(&mut self.s.use_checkboxes, tr("Use Check Boxes to Select Files")).changed() {
             self.rows_dirty = true;
         }
-        ui.menu_button(tr("Mode"), |ui| self.mode_buttons(ui));
+        ui.menu_button(tr("Tag type"), |ui| self.mode_buttons(ui));
         ui.separator();
         if ui.checkbox(&mut self.s.random_sort, tr("Random Sort Order")).changed() {
             if self.s.random_sort {
@@ -175,10 +175,11 @@ impl App {
         use crate::commands::{all, Cmd};
         use crate::text::TrackFormat;
         let list = all(self.s.classic_shortcuts);
-        let groups: [&[Cmd]; 5] = [
+        let groups: [&[Cmd]; 6] = [
             &[Cmd::Palette, Cmd::Find],
             &[Cmd::Play, Cmd::QuickPlaylistSelected, Cmd::MoveUp, Cmd::MoveDown],
             &[Cmd::CopyTag, Cmd::PasteTagAll, Cmd::AutoFillTrack, Cmd::FormatTrack(TrackFormat::ZeroX), Cmd::FormatTrack(TrackFormat::XxOfXx)],
+            &[Cmd::RenameFolder, Cmd::OpenPlaylist],
             &[Cmd::AlbumByLengths, Cmd::SyncWizard, Cmd::ExportImport, Cmd::CheckLibrary, Cmd::FindDuplicates],
             &[Cmd::Undo, Cmd::Redo, Cmd::Delete],
         ];
@@ -209,28 +210,22 @@ impl App {
                 let text = if wide && !label.is_empty() { format!("{icon} {label}") } else { icon.to_string() };
                 ui.add(egui::Button::new(RichText::new(text)).min_size(egui::vec2(28.0, 28.0))).on_hover_text(tip).clicked()
             };
-            if b(ui, "📂", tr("Open"), tr("Open folder (Ctrl+O)")) {
-                self.cmd_open_folder();
+            let go = |ui: &mut Ui, on: bool, icon: &str, tip: String| ui.add_enabled(on, egui::Button::new(icon).min_size(egui::vec2(28.0, 28.0))).on_hover_text(tip).clicked();
+            let to = |list: &[PathBuf]| list.last().map(|p| format!("\n{}", p.display())).unwrap_or_default();
+            if go(ui, !self.nav.back.is_empty(), "←", format!("{}{}", tr("Back (Alt+←)"), to(&self.nav.back))) {
+                self.go_back();
             }
-            if b(ui, "⟳", "", tr("Refresh file list (Ctrl+R)")) {
+            if go(ui, !self.nav.forward.is_empty(), "→", format!("{}{}", tr("Forward (Alt+→)"), to(&self.nav.forward))) {
+                self.go_forward();
+            }
+            if go(ui, self.parent_place().is_some(), "↑", tr("Parent folder (Backspace)").into()) {
+                self.go_up();
+            }
+            if go(ui, !self.folder.as_os_str().is_empty(), "⟳", tr("Refresh file list (Ctrl+R)").into()) {
                 self.reload();
             }
-            if b(ui, "↑", "", tr("Parent folder")) {
-                if let Some(p) = self.folder.parent().map(|p| p.to_path_buf()) {
-                    self.open_folder(p);
-                }
-            }
-            ui.separator();
-            if b(ui, "▶", tr("Play"), tr("Play file (Ctrl+P)")) {
-                self.cmd_play_focus();
-            }
-            if b(ui, "📁", tr("Rename Folder"), tr("Rename current folder (F7)")) {
-                self.dlg.rename_folder = Some(RenameFolderDlg { all_selected: false });
-            }
-            ui.menu_button(if wide { tr("⋯ More") } else { "⋯" }, |ui| self.more_menu(ui, &ctx)).response.on_hover_text(tr("More commands"));
-            ui.separator();
 
-            // Right-aligned utilities; the address box fills whatever space remains in the middle.
+            // Right-aligned commands; the path fills whatever space remains.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if b(ui, "⚙", "", tr("Options (Ctrl+Alt+O)")) {
                     self.open_options(0);
@@ -240,20 +235,11 @@ impl App {
                     self.s.set_theme(if dark_now { "light" } else { "dark" });
                 }
                 ui.separator();
-                self.mode_combo(ui);
-                ui.label(RichText::new(tr("Mode:")).color(crate::theme::pal(ui).muted));
-                ui.separator();
-                if ui.add(egui::Button::new(tr("Open")).min_size(egui::vec2(0.0, 28.0))).clicked() {
-                    self.open_folder(PathBuf::from(self.address.trim()));
+                ui.menu_button(if wide { tr("⋯ More") } else { "⋯" }, |ui| self.more_menu(ui, &ctx)).response.on_hover_text(tr("More commands"));
+                if b(ui, "📂", tr("Open"), tr("Open folder (Ctrl+O)")) {
+                    self.cmd_open_folder();
                 }
-                let addr_w = ui.available_width().max(120.0);
-                let r = ui.add(egui::TextEdit::singleline(&mut self.address).desired_width(addr_w).min_size(egui::vec2(0.0, 28.0)));
-                if std::mem::take(&mut self.focus_address) {
-                    r.request_focus();
-                }
-                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    self.open_folder(PathBuf::from(self.address.trim()));
-                }
+                self.address_bar(ui);
             });
         });
         if self.s.show_filters || self.s.show_actions_bar {
@@ -288,21 +274,29 @@ impl App {
 
     fn filters_bar(&mut self, ui: &mut Ui) {
         let p = crate::theme::pal(ui);
-        ui.label(RichText::new(tr("Filter by")).color(p.muted));
-        let mut cols = vec!["File name".to_string()];
+        let r = ui.add(egui::TextEdit::singleline(&mut self.filter_text).desired_width(190.0).hint_text(tr("🔎 Quick filter…"))).on_hover_text(tr("Accents don't matter. Several words: all must be found. * and ? stand for any text or letter."));
+        let mut changed = r.changed();
+        if !self.filter_text.is_empty() && (ui.small_button("✕").on_hover_text(tr("Clear the filter (Esc)")).clicked() || r.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape))) {
+            self.filter_text.clear();
+            changed = true;
+        }
+        ui.label(RichText::new(tr("In:")).color(p.muted));
+        let mut cols = vec![crate::nav::ANY_FIELD.to_string(), "File name".to_string()];
         cols.extend(crate::fields::ALL.iter().map(|f| f.label().to_string()));
         egui::ComboBox::from_id_salt("filter_by").width(90.0).selected_text(tr_any(&self.filter_field)).show_ui(ui, |ui| {
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 for c in cols {
                     let label = tr_any(&c).to_string();
-                    ui.selectable_value(&mut self.filter_field, c, label);
+                    changed |= ui.selectable_value(&mut self.filter_field, c, label).changed();
                 }
             });
         });
-        let r = ui.add(egui::TextEdit::singleline(&mut self.filter_text).desired_width(105.0).hint_text(tr("b*  *text*  *text")));
-        if ui.add(egui::Button::new(tr("Filter!")).min_size(egui::vec2(0.0, 24.0))).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+        if changed {
             self.apply_filter();
         }
+        ui.label(RichText::new(tr("Tag type:")).color(p.muted));
+        self.mode_combo(ui);
+        ui.separator();
         if ui.add(crate::theme::ghost_button(ui, tr("Hide Selected Files"))).clicked() {
             for i in self.selection() {
                 self.hidden.insert(i);
@@ -318,11 +312,9 @@ impl App {
         let p = crate::theme::pal(ui);
         ui.horizontal_centered(|ui| {
             if self.loading.is_some() {
-                ui.spinner();
+                let part = (self.load_found > 0).then(|| self.load_done as f32 / self.load_found as f32);
+                crate::ui_loading::wave(ui, egui::vec2(132.0, 16.0), part);
                 ui.label(trf("Reading tags: {} / {}", &[&self.load_done, &self.load_found]));
-                if self.load_found > 0 {
-                    ui.add(egui::ProgressBar::new(self.load_done as f32 / self.load_found as f32).desired_width(160.0));
-                }
             } else {
                 ui.label(RichText::new(&self.status).small().color(p.muted));
             }

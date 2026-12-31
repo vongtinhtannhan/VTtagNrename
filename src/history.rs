@@ -16,6 +16,8 @@ pub type Values = BTreeMap<Field, String>;
 pub enum Change {
     Tags { expected: Values, restore: Values },
     Rename(PathBuf),
+    /// A folder; everything inside moves with it.
+    Folder(PathBuf),
 }
 
 pub struct Item {
@@ -38,6 +40,28 @@ impl Batch {
             .or_default()
             .push(self.items.len());
         self.items.push(item);
+    }
+    /// Files, not steps: trading names takes one more step through a temporary name.
+    fn count(&self) -> usize {
+        self.items.iter().filter(|i| !matches!(&i.change, Change::Rename(p) if file_ops::is_temp(p))).count()
+    }
+    /// A folder was renamed: follow it.
+    fn folder(&mut self, old: &Path, new: &Path) {
+        let update = |p: &mut PathBuf| {
+            if let Some(q) = crate::nav::rebase(p, old, new) {
+                *p = q;
+            }
+        };
+        self.dirs.iter_mut().for_each(update);
+        for item in &mut self.items {
+            update(&mut item.path);
+            match &mut item.change {
+                // The other name of the folder itself is a name to go back to, not a place inside it.
+                Change::Rename(other) | Change::Folder(other) if other != old => update(other),
+                _ => {}
+            }
+        }
+        self.reindex();
     }
     fn reindex(&mut self) {
         self.index.clear();
@@ -87,13 +111,6 @@ impl History {
                 if item.id == previous && item.path == from {
                     item.id = current;
                     if from != to {
-                        if from.extension() != to.extension() {
-                            if let (Change::Rename(other), Some(ext)) =
-                                (&mut item.change, to.extension())
-                            {
-                                other.set_extension(ext);
-                            }
-                        }
                         item.path = to.to_owned();
                     }
                 }
@@ -113,22 +130,8 @@ impl History {
         }
     }
     pub fn folder(&mut self, old: &Path, new: &Path) {
-        let update = |p: &mut PathBuf| {
-            if let Ok(rest) = p.strip_prefix(old) {
-                *p = new.join(rest)
-            }
-        };
         for b in self.past.iter_mut().chain(&mut self.future) {
-            for d in &mut b.dirs {
-                update(d);
-            }
-            for item in &mut b.items {
-                update(&mut item.path);
-                if let Change::Rename(other) = &mut item.change {
-                    update(other);
-                }
-            }
-            b.reindex();
+            b.folder(old, new);
         }
     }
 }
@@ -152,9 +155,10 @@ impl App {
         };
         let kind = match last.items[0].change {
             Change::Rename(_) => tr("Rename"),
+            Change::Folder(_) => tr("Rename Folder"),
             Change::Tags { .. } => tr("Tags"),
         };
-        format!("{label} · {kind} ({})", last.items.len())
+        format!("{label} · {kind} ({})", last.count())
     }
     pub fn queue_history(&mut self, redo: bool) {
         if redo && self.can_redo() || !redo && self.can_undo() {
@@ -189,8 +193,10 @@ impl App {
         let mut failures = Vec::new();
         let mut errors = vec![];
         self.progress_init(title.clone(), "", batch.items.len());
+        // A file waits under a temporary name: finish its ring before stopping.
+        let mut parked = false;
         while let Some(mut item) = batch.items.pop() {
-            if self.progress_cancelled() {
+            if self.progress_cancelled() && !parked {
                 self.note_event(
                     if redo { "redo" } else { "undo" },
                     &item.path,
@@ -208,6 +214,12 @@ impl App {
             self.progress_result(Some(result.is_ok()));
             match result {
                 Ok(()) => {
+                    parked = matches!(item.change, Change::Rename(_)) && (file_ops::is_temp(&item.path) || parked && !file_ops::is_temp(&old));
+                    if matches!(item.change, Change::Folder(_)) {
+                        batch.folder(&old, &item.path);
+                        inverse.folder(&old, &item.path);
+                        self.follow_folder(&old, &item.path);
+                    }
                     // Multiple writes to the same track can belong to one command.
                     let indices = batch.index.remove(&old).unwrap_or_default();
                     for i in indices {
@@ -231,7 +243,7 @@ impl App {
         for dir in batch.dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
         }
-        let n = inverse.items.len();
+        let n = inverse.count();
         let (src, dst) = if redo {
             (&mut self.history.future, &mut self.history.past)
         } else {
@@ -244,7 +256,7 @@ impl App {
             batch.dirs.retain(|d| d.is_dir());
             src.push(batch);
         }
-        if n > 0 {
+        if !inverse.items.is_empty() {
             if let Some(last) = dst.last_mut().filter(|b| b.key == inverse.key) {
                 for item in inverse.items {
                     last.push(item);
@@ -297,6 +309,13 @@ impl App {
                 if let Some(i) = self.tracks.iter().position(|t| t.path == *path) {
                     self.refresh_track(i);
                 }
+            }
+            Change::Folder(target) => {
+                let result = file_ops::verify(path, id).and_then(|_| file_ops::rename_new(path, target).map_err(|e| e.to_string()));
+                self.note_result(op, path, &result);
+                result?;
+                item.id = file_id(target).ok();
+                std::mem::swap(&mut item.path, target);
             }
             Change::Rename(target) => {
                 let mut created = vec![];

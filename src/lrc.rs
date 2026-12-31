@@ -15,7 +15,7 @@ pub struct Editor {
     pub text: String,
     pub path: PathBuf,
     error: String,
-    dirty: bool,
+    pub dirty: bool,
     confirm: bool,
 }
 fn validate(input: &str) -> Result<usize, String> {
@@ -142,8 +142,7 @@ impl App {
                     ui.colored_label(theme::pal(ui).err, &d.error);
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(check.is_ok(), theme::primary(ui, tr("Export LRC...")))
+                    if theme::add_primary_enabled(ui, check.is_ok(), tr("Export LRC..."))
                         .clicked()
                     {
                         if let Some(p) = rfd::FileDialog::new()

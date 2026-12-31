@@ -328,8 +328,8 @@
         <div class="wireframe">┌─────────────────────────────────────────────────────────────────────────────────┐
 │ Tệp · Sửa · Xem · Thẻ · Ảnh bìa · Đổi tên · Danh sách phát · Công cụ · Trợ giúp │
 ├─────────────────────────────────────────────────────────────────────────────────┤
-│ [📂 Mở] [⟳] [↑] | [▶ Phát] [📁 Đổi tên thư mục] [⋯ Thêm] | [Địa chỉ] [Lọc] [☀/⚙] │
-│ Lọc theo [Tên bài ▾] [b* *chữ*] [Lọc!] [Ẩn] [Hiện tất cả] | Tác vụ: [...]       │
+│ [←] [→] [↑] [⟳] | C: › Nhạc › Sơn Tùng › Sky Tour | [📂 Mở] [⋯ Thêm] | [☀] [⚙]  │
+│ [🔎 Lọc nhanh…] Trong: [Mọi trường ▾] Loại thẻ: [Tất cả ▾] | [Ẩn] | Tác vụ: [...] │
 ├───────────────┬──────────────────────────────────────────┬──────────────────────┤
 │ Thư mục       │ [✎ Sửa thẻ | Ab Đổi tên | ⇢ Lấy thẻ | 🌐] │ Bảng kiểm / Công cụ  │
 │ ★ Yêu thích   │ Đã chọn N / M tệp · Chọn hết · Bỏ chọn   │ Ảnh bìa + Thẻ chi tiết│
@@ -343,9 +343,12 @@
           <div class="card">
             <h4>Thanh công cụ &amp; Lọc nhanh</h4>
             <ul>
-              <li><strong>Mở (<kbd>Ctrl</kbd>+<kbd>O</kbd>)</strong>: Chọn thư mục nhạc hoặc gõ trực tiếp đường dẫn vào ô địa chỉ (<kbd>Ctrl</kbd>+<kbd>L</kbd>).</li>
+              <li><strong>Mở (<kbd>Ctrl</kbd>+<kbd>O</kbd>)</strong>: Chọn thư mục nhạc.</li>
+              <li><strong>Quay lại / Tiến (<kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>)</strong>: Đi lại các thư mục đã mở, dùng được cả nút bên của chuột. <kbd>Backspace</kbd> hoặc nút ↑ mở thư mục cha.</li>
+              <li><strong>Thanh đường dẫn</strong>: Bấm vào từng cấp để mở. Bấm chỗ trống hoặc nhấn <kbd>Ctrl</kbd>+<kbd>L</kbd> để gõ đường dẫn.</li>
+              <li><strong>Làm mới (<kbd>Ctrl</kbd>+<kbd>R</kbd>)</strong>: Đọc lại thư mục, giữ nguyên các tệp đang chọn và vị trí cuộn.</li>
               <li><strong>Lọc loại thẻ</strong>: Chỉ hiển thị <em>Tất cả, ID3v2, Wma, Ogg/Flac, Mp4/M4a, APEv2</em> (<kbd>Alt</kbd>+<kbd>0, 2..6</kbd>).</li>
-              <li><strong>Lọc theo cột</strong>: Hỗ trợ ký tự đại diện <code>*</code> (vd <code>*remix*</code>, <code>01*</code>). Có thể ẩn tạm các tệp đang chọn.</li>
+              <li><strong>Lọc nhanh</strong>: Lọc ngay khi gõ, không cần dấu (<code>son tung</code> ra <em>Sơn Tùng</em>). <em>Mọi trường</em> tìm trong tên tệp và mọi trường thẻ, trừ lời bài hát; có thể chọn riêng một trường. Dùng được <code>*</code> và <code>?</code> (vd <code>01*</code>). <kbd>Esc</kbd> để xóa bộ lọc. Có thể ẩn tạm các tệp đang chọn.</li>
               <li><strong>Bảng lệnh (<kbd>Ctrl</kbd>+<kbd>K</kbd>)</strong>: Tìm mọi lệnh cực nhanh, gõ tiếng Việt <em>không dấu</em> đều ra (vd <code>doi ten</code>, <code>anh bia</code>).</li>
             </ul>
           </div>
@@ -354,6 +357,7 @@
             <ul>
               <li><strong>Yêu thích &amp; Lịch sử</strong>: Ghim thư mục hay dùng hoặc mở lại nhanh thư mục vừa duyệt.</li>
               <li><strong>Thư mục con</strong>: Quét đệ quy toàn bộ nhạc trong các thư mục con bên dưới.</li>
+              <li><strong>Vị trí hiện tại</strong>: Cây tự mở và cuộn tới thư mục đang xem.</li>
               <li><strong>Phẳng</strong>: Gom tất cả bài hát vào một danh sách phẳng (tắt đi để xem nhóm theo từng thư mục, có thể thu gọn/mở rộng từng nhóm).</li>
               <li><strong>Kéo thả</strong>: Kéo thả thư mục hoặc tệp nhạc từ Windows Explorer thẳng vào cửa sổ để mở ngay.</li>
             </ul>
@@ -377,6 +381,7 @@
             <h4>Chọn tệp &amp; Biểu tượng trạng thái</h4>
             <ul>
               <li><strong>Chọn hàng</strong>: Bấm chọn 1 tệp, giữ <kbd>Shift</kbd> chọn dải, giữ <kbd>Ctrl</kbd> chọn rời rạc, hoặc bật <em>Dùng ô đánh dấu</em> trong menu <em>Xem</em>.</li>
+              <li><strong>Bàn phím</strong>: <kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> để di chuyển, giữ thêm <kbd>Shift</kbd> để chọn cả dải.</li>
               <li><span class="tag-warn">⊘</span> Tệp chưa có thẻ (tag trống).</li>
               <li><span class="tag-ok">↓</span> Tệp có bitrate thấp hơn ngưỡng cấu hình (mặc định &lt; 96 kbps).</li>
               <li><span class="tag-err">●</span> Tệp MP3/APE chưa có thẻ ID3v1 (khi bật chỉ báo ID3v1).</li>
@@ -392,11 +397,12 @@
           <div class="card">
             <h4>✎ Sửa thẻ (<kbd>Ctrl</kbd>+<kbd>1</kbd> / <kbd>F5</kbd>) — Bảng kiểm</h4>
             <p>
-              Hiển thị toàn bộ 52 trường thẻ chia làm 6 tab: <em>Chung, Bổ sung, Bổ sung thêm, Sắp xếp, Lời bài hát, Ảnh bìa</em>.
+              Hiển thị toàn bộ 52 trường thẻ và các trường do bạn tự đặt, chia làm 7 tab: <em>Chung, Bổ sung, Bổ sung thêm, Sắp xếp, Lời bài hát, Ảnh bìa, Trường riêng</em>.
             </p>
             <ul>
               <li><strong>1 tệp</strong>: Sửa trực tiếp mọi trường, tải/lưu lời bài hát (<code>.txt</code>/<code>.lrc</code>), bấm ◀ ▶ để <em>Lưu và sang tệp trước/sau</em>.</li>
               <li><strong>Nhiều tệp</strong>: Trường khác nhau đánh dấu <span class="tag-warn">≠</span>. Chỉ những trường bạn sửa (in đậm, có nút <code>↺</code> hoàn tác riêng) mới được ghi vào tất cả tệp đã chọn.</li>
+              <li><strong>Trường riêng</strong>: Xem, sửa, thêm và xóa các trường không có sẵn trong ứng dụng, vd <code>BARCODE</code>. Tên dài 2–100 ký tự, không dấu, không chứa <code>=</code>. Bấm ✕ rồi Lưu để xóa trường khỏi tệp. Trường riêng chưa có trong danh sách cột và phần xuất Excel.</li>
               <li><strong>Thể loại thông minh</strong>: Gõ tiếng Việt không dấu để lọc nhanh danh sách thể loại chuẩn và tự thêm.</li>
             </ul>
           </div>
@@ -407,8 +413,9 @@
             </p>
             <ul>
               <li>Xem trước ngay ở cột <strong>→ Tên mới</strong> trong bảng.</li>
+              <li>Mẫu bắt đầu bằng ổ đĩa hoặc thư mục mạng, như <code>D:\Nhạc\%1\%2</code>, sẽ chuyển tệp tới đúng nơi đó.</li>
               <li><span class="tag-warn">Cam</span>: Đã có tệp trùng tên, sẽ tự thêm <code>(1)</code> (hoặc bỏ qua nếu bật trong Tùy chọn).</li>
-              <li><span class="tag-err">Đỏ</span>: Thiếu thẻ cần thiết, trùng tên trong vùng chọn, hoặc đường dẫn vượt quá 259 ký tự.</li>
+              <li><span class="tag-err">Đỏ</span>: Thiếu thẻ cần thiết, trùng tên trong vùng chọn, có ký tự Windows không cho phép (<code>? : * "</code>…), hoặc đường dẫn vượt quá 259 ký tự.</li>
               <li>Hỗ trợ chuẩn hóa kiểu chữ, đổi khoảng trắng sang <code>_</code>, từ điển thay thế từ và Hoàn tác (<kbd>Ctrl</kbd>+<kbd>Z</kbd>).</li>
             </ul>
           </div>
@@ -490,7 +497,7 @@
           <div class="card">
             <h4>Công cụ xử lý hàng loạt (Menu Ảnh bìa)</h4>
             <ul>
-              <li><strong>Gắn ảnh thư mục vào thẻ tệp</strong> / <strong>Trích ảnh từ thẻ ra thư mục</strong>.</li>
+              <li><strong>Gắn ảnh thư mục vào thẻ tệp</strong> / <strong>Trích ảnh từ thẻ ra thư mục</strong> (ảnh thư mục cũ được đưa vào Thùng rác).</li>
               <li><strong>Xóa ảnh bìa thư mục</strong> ở tất cả thư mục được chọn.</li>
               <li><strong>Thu nhỏ ảnh bìa tệp / thư mục</strong>: giới hạn kích thước tối đa, chỉnh chất lượng JPEG và tùy chọn tự chuyển sang JPEG khi gắn ảnh mới.</li>
               <li><strong>Tìm ảnh bìa trên mạng</strong>: mở nhanh trang tìm kiếm ảnh theo Nghệ sĩ &amp; Album.</li>
@@ -507,7 +514,7 @@
           <li><strong>Chép &amp; Hoán đổi trường</strong>: chép từ trường này sang trường khác, hoặc hoán đổi nhanh <em>Nghệ sĩ ↔ Tên bài</em>, <em>Nghệ sĩ ↔ Album</em>, <em>Album ↔ Tên bài</em> hay cặp trường tùy chọn.</li>
           <li><strong>Làm sạch &amp; Công cụ Nghệ sĩ</strong>: bỏ khoảng trắng thừa đầu/cuối, xử lý chữ <code>"The"</code> (<em>"The Artist" ↔ "Artist, The"</em>) và đảo <em>"Tên Họ ↔ Họ, Tên"</em>.</li>
           <li><strong>Thuật sĩ đồng bộ thẻ MP3 (<kbd>F11</kbd>)</strong>: đồng bộ dữ liệu qua lại giữa ID3v1 và ID3v2.</li>
-          <li><strong>Hoàn tác (<kbd>Ctrl</kbd>+<kbd>Z</kbd>)</strong>: giữ tối đa 30 đợt sửa trường thẻ và đổi tên tệp trong thư mục đang mở. Dùng <kbd>Ctrl</kbd>+<kbd>Y</kbd> để làm lại. Trong ô nhập, các phím này ưu tiên văn bản. Tải lại hoặc đổi thư mục sẽ xóa lịch sử trong bộ nhớ.</li>
+          <li><strong>Hoàn tác (<kbd>Ctrl</kbd>+<kbd>Z</kbd>)</strong>: giữ tối đa 30 đợt sửa trường thẻ, đổi tên tệp và đổi tên thư mục. Dùng <kbd>Ctrl</kbd>+<kbd>Y</kbd> để làm lại. Trong ô nhập, các phím này ưu tiên văn bản. Tải lại cùng thư mục vẫn giữ lịch sử; mở thư mục khác sẽ xóa lịch sử trong bộ nhớ. Đổi phần mở rộng cũng hoàn tác được.</li>
         </ul>
       </section>
 
@@ -516,12 +523,12 @@
         <p>Trong <strong>Tùy chọn → Sao lưu</strong>, chọn thư mục lưu trữ hoặc dùng thư mục Safety cạnh settings.json. Mặc định ứng dụng sao lưu nguyên tệp trước khi ghi thẻ, ảnh nhúng, đồng bộ ID3, hoàn tác hoặc làm lại thẻ. Bản sao có cả âm thanh, có thể chiếm nhiều dung lượng và chứa dữ liệu riêng tư. Di chuột lên nút Lưu ở Bảng kiểm để xem dung lượng ước tính.</p>
         <p>Giới hạn mặc định là 4096 MiB. Khi không thể tạo hoặc xác minh bản sao, ứng dụng bỏ qua tệp đó. Hãy tăng giới hạn hoặc dọn các bản cũ. Mốc 30 ngày chỉ đánh dấu mục có thể dọn. Chọn đúng bộ lọc và xác nhận trước khi dọn. Thư mục mới không tự nhập dữ liệu cũ. Chọn lại thư mục cũ để truy cập các bản lưu trước.</p>
         <ol>
-          <li>Vào <strong>Tệp → Khôi phục từ bản sao</strong>. Lọc theo ngày UTC, tên tệp, thư mục hoặc mã đợt.</li>
+          <li>Vào <strong>Tệp → Khôi phục từ bản sao</strong>. Lọc theo ngày (giờ máy), tên tệp, thư mục hoặc mã đợt.</li>
           <li>Chọn một bản rồi bấm <strong>So sánh và khôi phục</strong>. Nếu tệp đã đổi tên hoặc di chuyển, bấm <strong>Chọn tệp đích</strong> để tìm đúng tệp cùng định dạng.</li>
           <li>Chọn từng trường và ảnh cần phục hồi. Giá trị trống sẽ xóa trường hiện tại. Kiểm tra đường dẫn rồi đánh dấu xác nhận. Tùy chọn thay toàn bộ tệp sẽ thay cả âm thanh, yêu cầu bật sao lưu và xóa lịch sử trong phiên của tệp đó.</li>
         </ol>
         <p><strong>Tệp → Nhật ký thao tác</strong> hiển thị trạng thái theo tệp. Bấm mã đợt để lọc, chọn Chỉ hiện lỗi, mở thư mục hoặc xuất CSV. Thử lại áp dụng cho lượt sửa trường thẻ còn dữ liệu trong phiên và đúng danh tính tệp. Đợt bị ngắt cần kiểm tra thủ công. Ứng dụng không tự chạy lại.</p>
-        <p>Ctrl+Z không khôi phục tệp đã xóa, sao chép hoặc di chuyển độc lập, tên thư mục, ảnh bìa và thao tác xóa thẻ. Dùng bản sao cho thẻ và ảnh nhúng, Thùng rác cho tệp đã xóa. Ảnh rời của thư mục không nằm trong bản sao âm thanh.</p>
+        <p>Ctrl+Z không khôi phục tệp đã xóa, sao chép hoặc di chuyển độc lập, ảnh bìa và thao tác xóa thẻ. Dùng bản sao cho thẻ và ảnh nhúng, Thùng rác cho tệp đã xóa. Ảnh rời của thư mục không nằm trong bản sao âm thanh.</p>
         <p>Trong <strong>Tùy chọn → Danh sách tệp</strong>, bật chọn cả dòng hoặc chỉ bấm cột đầu. Bật tự căn cột khi mở thư mục hoặc chọn <strong>Xem → Căn vừa các cột</strong> để đo lại theo tối đa 80 tệp đầu tiên. Các tùy chọn cũ ép ASCII và tên bài đánh giá được giữ trong cấu hình để tương thích.</p>
       </section>
 
@@ -532,6 +539,7 @@
             <h4>Đổi tên thư mục &amp; Tác vụ (Actions)</h4>
             <ul>
               <li><strong>Sửa tên tệp đơn</strong> (<kbd>F2</kbd> / <kbd>F6</kbd>) và <strong>Đổi tên thư mục</strong> (<kbd>F7</kbd>) theo mẫu biến.</li>
+              <li><strong>Đổi tên chéo</strong>: hai tệp có thể đổi tên cho nhau trong cùng một lượt mà không bị thêm <code>(1)</code>.</li>
               <li><strong>Quản lý tác vụ</strong> cho phép thêm, sắp xếp, bật tắt và nhân bản bước. Mẫu tên tệp và thư mục cũ chạy cuối cùng. Bấm <strong>Đồng ý</strong> để lưu hoặc xuất JSON để dùng trên máy khác.</li>
               <li>Chọn tệp rồi mở <strong>Tìm và thay thế</strong> trong menu Đổi tên. Chọn trường thẻ hoặc tên tệp không gồm đuôi. Ví dụ, bật Regex, tìm <code>^(\d+) - (.+)$</code> và thay bằng <code>$2 ($1)</code> để đổi <em>01 - Mùa hè.mp3</em> thành <em>Mùa hè (01).mp3</em>. Giới hạn kết quả mỗi trường là 64 KiB.</li>
               <li><strong>Xem trước thao tác</strong> cho biết các giá trị và đường dẫn sẽ ghi. Hủy để sửa bản nháp. Áp dụng chạy một lần, không tự lưu bản nháp. Các bước được tính trên dữ liệu tạm, sau đó ứng dụng ghi thẻ, đổi tên tệp rồi đổi tên thư mục. Nếu gặp lỗi, những thay đổi đã ghi vẫn được giữ.</li>
@@ -541,12 +549,20 @@
           <div class="card">
             <h4>Danh sách phát (.m3u8 / .m3u)</h4>
             <ul>
+              <li><strong>Mở danh sách phát</strong> (menu Danh sách phát, hoặc kéo thả tệp vào cửa sổ): hiện các bài theo đúng thứ tự để sửa thẻ, đổi tên hoặc nghe. Địa chỉ web trong danh sách được bỏ qua. Đổi tên bài hát <em>không</em> cập nhật tệp danh sách phát; hãy lưu lại danh sách sau khi đổi tên.</li>
               <li>Hỗ trợ ghi chuẩn <strong>UTF-8 (<code>.m3u8</code>)</strong> mặc định để hiển thị đúng tiếng Việt có dấu.</li>
               <li><strong>Lưu nhanh</strong> cho tệp đã chọn (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd>) hoặc toàn bộ danh sách (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd>) theo mẫu tên tự động.</li>
               <li>Tùy chỉnh dòng thông tin <code>#EXTINF</code>, đường dẫn tương đối/tuyệt đối và thư mục lưu mặc định.</li>
             </ul>
           </div>
         </div>
+      </section>
+
+      <section id="nghe-thu" class="section">
+        <h3>Nghe thử trong ứng dụng</h3>
+        <p>Nhấn <kbd>Ctrl</kbd>+<kbd>Space</kbd> hoặc nút ▶ ở đầu Bảng kiểm để nghe tệp hiện tại; nhấn lần nữa để tạm dừng. Thanh nghe thử ở cuối cửa sổ có nút dừng và thanh kéo để tua.</p>
+        <p>WMA, APE, WavPack, Opus và vài định dạng khác cần <strong>FFmpeg</strong> trên máy, và không tua được. <kbd>Ctrl</kbd>+<kbd>P</kbd> vẫn mở trình phát nhạc ngoài.</p>
+        <p>Tệp <strong>WMA</strong> đọc và ghi được thẻ cùng ảnh bìa như các định dạng khác, không cần cài thêm gì.</p>
       </section>
 
       <section id="phan-tich" class="section">
@@ -652,7 +668,12 @@
             <tr><td><kbd>F1</kbd></td><td>Mở cửa sổ xem nhanh Phím tắt</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Làm lại thao tác vừa hoàn tác</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Hoàn tác lần đổi tên hoặc sửa thẻ gần nhất</td></tr>
-            <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Mở thư mục / Nhảy tới thanh địa chỉ</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd></td><td>Mở thư mục / Gõ đường dẫn</td></tr>
+            <tr><td><kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd></td><td>Quay lại / Tiến tới thư mục đã mở (hoặc nút bên của chuột)</td></tr>
+            <tr><td><kbd>Backspace</kbd></td><td>Mở thư mục cha</td></tr>
+            <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd></td><td>Di chuyển trong danh sách; thêm <kbd>Shift</kbd> để chọn dải</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Space</kbd></td><td>Nghe thử / tạm dừng ngay trong ứng dụng</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Đóng cửa sổ trên cùng (hỏi trước nếu có dữ liệu chưa lưu) hoặc xóa bộ lọc</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd></td><td>Làm mới danh sách tệp / Làm mới cây thư mục</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>N</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>Chọn tất cả / Bỏ chọn tất cả / Đảo vùng chọn</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Tìm kiếm trong danh sách / Tự điền số bài</td></tr>

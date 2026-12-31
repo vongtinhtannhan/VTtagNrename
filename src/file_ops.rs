@@ -18,7 +18,15 @@ fn wide(path: &Path) -> io::Result<Vec<u16>> {
 pub struct FileId(u64, u64, Option<std::time::SystemTime>);
 
 pub fn file_id(path: &Path) -> io::Result<FileId> {
-    let file = fs::File::open(path)?;
+    let mut open = fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Needed to open a folder.
+        open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    let file = open.open(path)?;
     id_from_file(&file,&file.metadata()?)
 }
 pub(crate) fn id_from_file(file:&fs::File,meta:&fs::Metadata)->io::Result<FileId>{
@@ -106,6 +114,13 @@ pub fn rename_new(source: &Path, target: &Path) -> io::Result<()> {
     }
 }
 
+/// Names used for a file on its way to another name; never shown or left behind.
+pub const TEMP_PREFIX: &str = ".tagrename-";
+
+pub fn is_temp(p: &Path) -> bool {
+    p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(TEMP_PREFIX))
+}
+
 pub fn create_parents(path: &Path, created: &mut Vec<PathBuf>) -> io::Result<()> {
     if path.is_dir() || path.as_os_str().is_empty() {
         return Ok(());
@@ -148,7 +163,7 @@ pub fn edit_copy(
         .into_temp_path();
     fs::copy(&path, &temp).map_err(err)?;
     edit(&temp)?;
-    lofty::read_from_path(&temp).map_err(|e| e.to_string())?;
+    crate::track::check(&temp)?;
     let f = fs::OpenOptions::new()
         .write(true)
         .open(&temp)
@@ -191,6 +206,18 @@ pub fn edit_copy(
     #[cfg(not(windows))]
     temp.persist(&path).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Put `data` at `path`. A different file already there is first handed to `trash`;
+/// if that fails it stays untouched.
+pub fn replace_file(path: &Path, data: &[u8], trash: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    if path.exists() {
+        if fs::read(path).is_ok_and(|old| old == data) {
+            return Ok(());
+        }
+        trash(path)?;
+    }
+    write_new(path, data)
 }
 
 pub fn write_new(path:&Path,data:&[u8])->Result<(),String>{

@@ -27,6 +27,7 @@ impl App {
         self.dlg_help(ctx);
         self.dlg_palette(ctx);
         self.dlg_confirm(ctx);
+        self.dlg_closing(ctx);
         self.dlg_message(ctx);
     }
 
@@ -45,6 +46,28 @@ impl App {
         if close {
             self.dlg.message = None;
         }
+    }
+
+    /// The window was asked to close while the Inspector holds unsaved edits.
+    fn dlg_closing(&mut self, ctx: &Context) {
+        if !self.dlg.closing {
+            return;
+        }
+        egui::Window::new(tr("Unsaved changes")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+            ui.label(tr("Some tag edits are not saved yet. Save them before closing?"));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if crate::theme::add_primary(ui, tr("Save and close")).clicked() {
+                    self.close_choice(true);
+                }
+                if ui.add(crate::theme::danger(ui, tr("Close without saving"))).clicked() {
+                    self.close_choice(false);
+                }
+                if ui.button(tr("Keep editing")).clicked() {
+                    self.dlg.closing = false;
+                }
+            });
+        });
     }
 
     fn dlg_confirm(&mut self, ctx: &Context) {
@@ -68,6 +91,7 @@ impl App {
             return;
         }
         match what {
+            Confirm::DiscardDialog => self.discard_dialog(),
             Confirm::Transfer(dest,mv) => self.file_job=Some(Box::new(move|app|app.copy_move_files(&dest,mv))),
             Confirm::DeleteFiles => self.file_job=Some(Box::new(|app|app.delete_files())),
             Confirm::RemoveTags => {
@@ -75,30 +99,8 @@ impl App {
                 if files.is_empty() {
                     return;
                 }
-                let o = self.s.save_opts();
-                let del_v1 = self.s.delete_id3v1_with_id3v2;
                 self.progress_init(&trf("Removing tags from {} file(s)…", &[&files.len()]), "", files.len());
-                self.file_job = Some(Box::new(move |app| {
-                    let mut n = 0usize;
-                    let mut failed = false;
-                    for i in files.iter().copied() {
-                        if app.cancel_item(i,"remove") {continue;}
-                        let p = app.tracks[i].path.clone();
-                        let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        app.progress_file(name);
-                        if track::remove_tags(&p, &o, del_v1).is_ok() {
-                            n += 1;
-                            app.progress_result(Some(true));
-                        } else {
-                            failed = true;
-                            app.progress_result(Some(false));
-                        }
-                        app.refresh_track(i);
-                    }
-                    let msg = trf("Tags removed from {} file(s)", &[&n]);
-                    app.status = msg.clone();
-                    app.notify(&msg, failed);
-                }));
+                self.file_job = Some(Box::new(move |app| app.remove_all_tags(&files)));
             }
             Confirm::RemoveCovers => {
                 let files = self.selection_or_focus();
@@ -130,6 +132,28 @@ impl App {
                 }));
             }
         }
+    }
+
+    pub(crate) fn remove_all_tags(&mut self, files: &[usize]) {
+        let o = self.s.save_opts();
+        let del_v1 = self.s.delete_id3v1_with_id3v2;
+        let mut n = 0usize;
+        let mut failed = false;
+        for &i in files {
+            if self.cancel_item(i, "remove") {
+                continue;
+            }
+            let p = self.tracks[i].path.clone();
+            self.progress_file(self.tracks[i].file_name());
+            let ok = self.guarded_edit(&p, "remove", |stage| track::remove_tags(stage, &o, del_v1)).is_ok();
+            n += ok as usize;
+            failed |= !ok;
+            self.progress_result(Some(ok));
+            self.refresh_track(i);
+        }
+        let msg = trf("Tags removed from {} file(s)", &[&n]);
+        self.status = msg.clone();
+        self.notify(&msg, failed);
     }
 
     /// Save the same checked values into many files (the multi file tag editor).

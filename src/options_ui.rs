@@ -46,7 +46,6 @@ pub fn options_page(ui: &mut Ui, d: &mut OptionsDlg) {
     match d.page {
         0 => {
             ui.heading(tr("System options"));
-            ui.checkbox(&mut s.dont_close_editor_on_error, tr("Don't close tag editor window on error"));
             ui.checkbox(&mut s.dont_change_timestamp, tr("Don't change file timestamp on saving tags"));
             ui.checkbox(&mut s.dont_rename_if_exists, tr("Don't rename file if file with this name already exists"));
             ui.label(RichText::new(tr("(otherwise a number is added: File (1).mp3)")).small());
@@ -283,10 +282,8 @@ pub fn options_page(ui: &mut Ui, d: &mut OptionsDlg) {
         _ => {
             ui.heading(tr("User interface"));
             ui.checkbox(&mut s.save_comment_encodedby_on_exit, tr("On exit, keep tag editor \"Comment\" and \"Encoded by\" fields"));
-            ui.checkbox(&mut s.save_focused_field_on_next, tr("Save \"Tag Editor\" focused field on \"Save and Next\""));
             ui.checkbox(&mut s.dj_editor, tr("DJ style tag editor window (Label and Remixed by on the first tab)"));
             ui.checkbox(&mut s.swap_copyright_album_artist, tr("Exchange \"Copyright\" with \"Album Artist\" tag fields in tag editor"));
-            ui.checkbox(&mut s.reset_multi_checks, tr("Always reset check boxes in multi files tag editor window"));
             ui.checkbox(&mut s.show_any_folder_image, tr("Show first existing image in \"Folder cover art\" if folder.jpg does not exists"));
             ui.checkbox(&mut s.long_name_warning, tr("Show warning message about files with names longer than 259 characters"));
             ui.heading(tr("Tags"));
@@ -299,7 +296,6 @@ pub fn options_page(ui: &mut Ui, d: &mut OptionsDlg) {
             });
             ui.checkbox(&mut s.skip_id3v1_comment, tr("Don't update comment field when auto updating ID3v1 tags"));
             ui.heading(tr("Misc"));
-            ui.checkbox(&mut s.save_cover_path, tr("Save path when adding cover art in Tag Editor"));
             ui.checkbox(&mut s.remove_disc_leading_zero, tr("Always remove leading zero from disc # value when renaming files and folders"));
             ui.checkbox(&mut s.no_leading_zero_autofill, tr("Don't add leading zero when autofilling track #"));
         }

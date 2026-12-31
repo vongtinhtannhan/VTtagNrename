@@ -1,6 +1,6 @@
 //! M3U / M3U8 playlists (same layout as the original's writer at 0xc9a72c).
 
-use crate::text::{expand_mask, rename_variables, MaskContext};
+use crate::text::{expand_with, rename_variables, var_value, MaskContext};
 use crate::track::Track;
 use std::path::{Component, Path, PathBuf};
 
@@ -39,10 +39,16 @@ pub fn build(tracks: &[&Track], playlist_path: &Path, o: &PlaylistOpts) -> Strin
     for (i, t) in tracks.iter().enumerate() {
         if o.extinf {
             let ctx = MaskContext { track: t, file_number: i + 1, number_width: 2, remove_disc_leading_zero: false };
-            let title = expand_mask(&o.extinf_mask, &ctx, &vars);
+            // A title, not a file name: only line breaks have to go.
+            let title = expand_with(&o.extinf_mask, &vars, |v| var_value(v, &ctx).lines().collect::<Vec<_>>().join(" "));
             out.push_str(&format!("#EXTINF:{},{}\r\n", t.seconds, title));
         }
         let p = if o.full_path { t.path.clone() } else { relative_path(&t.path, base) };
+        // Players take a line starting with `#` for a comment.
+        if p.to_string_lossy().starts_with('#') {
+            out.push('.');
+            out.push(std::path::MAIN_SEPARATOR);
+        }
         out.push_str(&p.to_string_lossy());
         out.push_str("\r\n");
     }
@@ -63,6 +69,37 @@ pub fn write(tracks: &[&Track], playlist_path: &Path, o: &PlaylistOpts) -> Resul
         text.chars().map(|c| if (c as u32) < 256 { c as u32 as u8 } else { b'?' }).collect()
     };
     std::fs::write(playlist_path, bytes).map_err(|e| e.to_string())
+}
+
+pub fn is_playlist(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8"))
+}
+
+/// The local files named in a playlist, in its order and once each. They may not exist.
+pub fn read(playlist: &Path) -> Result<Vec<PathBuf>, String> {
+    let bytes = std::fs::read(playlist).map_err(|e| e.to_string())?;
+    // `.m3u` files may be UTF-8 too; anything else is one byte per letter, as `write` makes them.
+    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
+    let base = playlist.parent().unwrap_or(Path::new(""));
+    let mut seen = std::collections::HashSet::new();
+    let lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+    Ok(lines
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.contains("://"))
+        .map(|l| {
+            let mut p = PathBuf::new();
+            for c in base.join(l).components() {
+                match c {
+                    Component::CurDir => {}
+                    Component::ParentDir => {
+                        p.pop();
+                    }
+                    c => p.push(c),
+                }
+            }
+            p
+        })
+        .filter(|p| seen.insert(p.to_string_lossy().to_lowercase()))
+        .collect())
 }
 
 pub fn extension(utf8: bool) -> &'static str {

@@ -31,7 +31,9 @@ regex = "1.13.2"
 unicode-normalization = "0.1.26"
 rusty-chromaprint = "0.3"
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ebur128 = "0.1.11"
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "flac", "vorbis", "wav", "mp4"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

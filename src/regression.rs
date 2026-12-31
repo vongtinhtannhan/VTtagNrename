@@ -271,10 +271,12 @@ fn swap_targets_obey_policy_and_shortcut_opens_rename_mode() {
     app.tracks[0].set(Field::Title, "B".into());
     app.tracks[1].set(Field::Title, "A".into());
     app.s.dont_rename_if_exists = true;
+    // Trading names replaces nothing, so it is allowed; a name that stays taken isn't.
     assert!(app
         .rename_plan(&[0, 1], "%2", None, false)
         .iter()
-        .all(|s| s.target.is_err()));
+        .all(|s| s.target.is_ok()));
+    assert!(app.rename_plan(&[0], "%2", None, false)[0].target.is_err());
     app.s.dont_rename_if_exists = false;
     let plan = app.rename_plan(&[0, 1], "%2", None, false);
     let expected: Vec<_> = plan
@@ -750,10 +752,13 @@ fn undo_follows_folder_extension_and_repeated_atomic_saves() {
     }
     app.rename_one(0, "renamed").unwrap();
     fs::rename(&old, &new).unwrap();
-    app.retarget_folder(&old, &new);
+    app.follow_folder(&old, &new);
     app.change_extension(&["m4a"], "m4b");
+    assert!(new.join("renamed.m4b").exists());
     app.undo_last();
-    let path = new.join("song.m4b");
+    assert!(new.join("renamed.m4a").exists());
+    app.undo_last();
+    let path = new.join("song.m4a");
     assert!(path.exists());
     for expected in ["First", "Original"] {
         app.undo_last();
@@ -797,7 +802,7 @@ fn move_between_temp_and_workspace_preserves_undo() {
     assert!(!app.can_undo());
 }
 
-fn with_safety(path: &Path, storage: &Path) -> App {
+pub(crate) fn with_safety(path: &Path, storage: &Path) -> App {
     let mut a = app_for(&[path.to_path_buf()]);
     a.screenshot = None;
     a.s.backup_dir = storage.display().to_string();

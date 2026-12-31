@@ -144,7 +144,7 @@ fn key_for(f: Field) -> Option<ItemKey> {
         SortComposer => ItemKey::ComposerSortOrder,
         SortShow => ItemKey::ShowNameSortOrder,
         Lyrics => ItemKey::Lyrics,
-        Track | Disc | Rating | VideoKind | EpisodeId | SeasonNr | EpisodeNr => return None,
+        Track | Disc | Rating | VideoKind | EpisodeId | SeasonNr | EpisodeNr | Custom(_) => return None,
     })
 }
 
@@ -192,8 +192,16 @@ pub fn fields_from_tag(tag: &Tag) -> BTreeMap<Field, String> {
     let mut m = BTreeMap::new();
     for &f in crate::fields::ALL {
         if let Some(k) = key_for(f) {
-            let mut v = tag.get_string(k).map(|s| s.to_string());
+            // Web addresses are locators in ID3v2 and may be in APE.
+            let mut v = tag.get_string(k).or_else(|| tag.get_locators(k).next()).map(|s| s.to_string());
+            if f == Field::Lyrics && v.is_none() {
+                v = tag.get_string(ItemKey::UnsyncLyrics).map(|s| s.to_string());
+            }
             if f==Field::Bpm {v=tag.get_string(ItemKey::IntegerBpm).map(str::to_owned).or(v);}
+            if f == Field::Label && v.is_none() && tag.tag_type() == TagType::Id3v2 {
+                // One frame (TPUB) for both.
+                v = tag.get_string(ItemKey::Publisher).map(|s| s.to_string());
+            }
             if f == Field::Year && v.is_none() {
                 v = tag.get_string(ItemKey::Year).map(|s| s.to_string());
             }
@@ -281,6 +289,210 @@ fn picture_info(p: &Picture) -> CoverInfo {
     ci
 }
 
+/// lofty leaves the pictures of an APE tag among the items it doesn't know: bring them out.
+fn ape_pictures(tf: &mut TaggedFile) {
+    use lofty::ape::{ApeTag, APE_PICTURE_TYPES};
+    let Some(tag) = tf.tag_mut(TagType::Ape) else { return };
+    let items = ApeTag::from(tag.clone());
+    for key in APE_PICTURE_TYPES {
+        if let Some(lofty::tag::ItemValue::Binary(data)) = items.get(key).map(|i| i.value()) {
+            // "file name", zero, image
+            let start = data.iter().position(|&b| b == 0).map_or(0, |n| n + 1);
+            let image = data[start..].to_vec();
+            let mime = mime_for(&image);
+            tag.push_picture(Picture::unchecked(image).pic_type(PictureType::from_ape_key(key)).mime_type(mime).build());
+        }
+    }
+}
+
+fn load(path: &Path) -> Result<TaggedFile, String> {
+    parse(path, std::fs::File::open(path).map_err(|e| e.to_string())?)
+}
+
+fn save_tag(path: &Path, tag: &Tag, w: WriteOptions) -> Result<(), String> {
+    if tag.tag_type() == TagType::Id3v2 {
+        let mut id3 = lofty::id3::v2::Id3v2Tag::from(tag.clone());
+        // ID3v2.3 has no frames for these: keep them under a name.
+        let named = [Field::Mood, Field::SortTitle, Field::SortArtist, Field::SortAlbum, Field::ReleaseTime];
+        let named = named.into_iter().filter_map(|f| Some((key_for(f)?, crate::custom::alias(TagType::Id3v2, f)?)));
+        for (key, name) in named.chain([(ItemKey::SetSubtitle, "DISCSUBTITLE")]) {
+            let v = tag.get_strings(key).collect::<Vec<_>>().join("; ");
+            if !v.is_empty() {
+                id3.insert_user_text(name.into(), v);
+            }
+        }
+        return id3.save_to_path(path, w).map_err(|e| e.to_string());
+    }
+    if tag.tag_type() == TagType::VorbisComments {
+        // Saved as a common tag, it would lose every comment lofty doesn't know.
+        return lofty::ogg::tag::VorbisComments::from(tag.clone()).save_to_path(path, w).map_err(|e| e.to_string());
+    }
+    if tag.tag_type() != TagType::Ape {
+        return tag.save_to_path(path, w).map_err(|e| e.to_string());
+    }
+    // Saved as a common tag, an APE tag would lose its pictures and unknown items.
+    let mut ape = lofty::ape::ApeTag::from(tag.clone());
+    for key in lofty::ape::APE_PICTURE_TYPES {
+        if !tag.pictures().iter().any(|p| p.pic_type().as_ape_key() == Some(key)) {
+            ape.remove(key);
+        }
+    }
+    save_ape(path, ape, w)
+}
+
+/// An item without meaning, see `lengthen_ape`.
+pub const APE_FILLER: &str = "TAGRENAME_FILLER";
+
+/// An APE tag of exactly 131 bytes has the "TAG" of its "APETAGEX" where an ID3v1 tag starts,
+/// and lofty takes it for one. Returns such a tag at the end of the file.
+pub fn short_ape(f: &mut std::fs::File) -> std::io::Result<Option<[u8; 131]>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut b = [0; 131];
+    let len = f.metadata()?.len();
+    if len >= 131 {
+        f.seek(SeekFrom::End(-131))?;
+        f.read_exact(&mut b)?;
+    }
+    f.rewind()?;
+    let size = u32::from_le_bytes([b[111], b[112], b[113], b[114]]);
+    Ok((b.starts_with(b"APETAGEX") && b[99..].starts_with(b"APETAGEX") && size == 99).then_some(b))
+}
+
+/// A file for lofty to read. After a tag as in `short_ape` it seems to have an empty ID3v1 tag,
+/// so that the APE tag is found; `read` takes the empty one away again.
+pub struct Source {
+    file: std::fs::File,
+    len: u64,
+    pos: u64,
+    pub extended: bool,
+}
+
+const EMPTY_ID3V1: [u8; 128] = {
+    let mut b = [0; 128];
+    (b[0], b[1], b[2]) = (b'T', b'A', b'G');
+    b
+};
+
+impl Source {
+    pub fn new(mut file: std::fs::File) -> std::io::Result<std::io::BufReader<Source>> {
+        let extended = short_ape(&mut file)?.is_some();
+        let len = file.metadata()?.len();
+        Ok(std::io::BufReader::new(Source { file, len, pos: 0, extended }))
+    }
+}
+
+impl std::io::Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = if self.extended && self.pos >= self.len {
+            let rest = EMPTY_ID3V1.get((self.pos - self.len) as usize..).unwrap_or_default();
+            let n = rest.len().min(buf.len());
+            buf[..n].copy_from_slice(&rest[..n]);
+            n
+        } else {
+            self.file.read(buf)?
+        };
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl std::io::Seek for Source {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        use std::io::SeekFrom;
+        let end = self.len + if self.extended { 128 } else { 0 };
+        let to = match to {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => end.checked_add_signed(n),
+            SeekFrom::Current(n) => self.pos.checked_add_signed(n),
+        };
+        let to = to.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        self.pos = self.file.seek(SeekFrom::Start(to))?;
+        Ok(self.pos)
+    }
+}
+
+/// Read with lofty; the type comes from the name, or else from the content.
+fn parse(path: &Path, file: std::fs::File) -> Result<TaggedFile, String> {
+    let source = Source::new(file).map_err(|e| e.to_string())?;
+    let extended = source.get_ref().extended;
+    let read = match FileType::from_path(path) {
+        Some(kind) => lofty::probe::Probe::with_file_type(source, kind).read(),
+        None => {
+            let probe = lofty::probe::Probe::new(source).guess_file_type().map_err(|e| e.to_string())?;
+            probe.read()
+        }
+    };
+    let mut tf = read.map_err(|e| e.to_string())?;
+    if extended {
+        tf.remove(TagType::Id3v1);
+    }
+    ape_pictures(&mut tf);
+    Ok(tf)
+}
+
+/// Make a tag as in `short_ape` longer, so that lofty can also write to the file.
+fn lengthen_ape(path: &Path) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    let Some(old) = short_ape(&mut std::fs::File::open(path)?)? else { return Ok(()) };
+    let mut filler = 1u32.to_le_bytes().to_vec();
+    filler.extend([0; 4]);
+    filler.extend(APE_FILLER.as_bytes());
+    filler.extend(b"\x001");
+    let count = u32::from_le_bytes([old[115], old[116], old[117], old[118]]) + 1;
+    let ends = |from: usize| {
+        let mut b = old[from..from + 32].to_vec();
+        b[12..16].copy_from_slice(&(99 + filler.len() as u32).to_le_bytes());
+        b[16..20].copy_from_slice(&count.to_le_bytes());
+        b
+    };
+    let tag = [ends(0), old[32..99].to_vec(), filler.clone(), ends(99)].concat();
+    let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
+    f.seek(SeekFrom::End(-131))?;
+    f.write_all(&tag)
+}
+
+/// `load` for a file that is going to be changed.
+fn load_to_edit(path: &Path) -> Result<TaggedFile, String> {
+    lengthen_ape(path).map_err(|e| e.to_string())?;
+    load(path)
+}
+
+pub fn save_ape(path: &Path, mut ape: lofty::ape::ApeTag, w: WriteOptions) -> Result<(), String> {
+    ape.remove(APE_FILLER);
+    ape.save_to_path(path, w).map_err(|e| e.to_string())?;
+    lengthen_ape(path).map_err(|e| e.to_string())
+}
+
+/// Whether the app can read this file.
+pub fn check(path: &Path) -> Result<(), String> {
+    if crate::asf::is_asf(path) {
+        return crate::asf::read(path).map(drop);
+    }
+    load(path).map(drop)
+}
+
+/// Whether a field shows this key.
+pub fn has_field(k: ItemKey) -> bool {
+    crate::fields::ALL.iter().any(|&f| key_for(f) == Some(k))
+}
+
+fn read_asf(t: &mut Track, file: &mut std::fs::File) -> Result<(), String> {
+    let a = crate::asf::Asf::read(file)?;
+    t.fields = a.fields();
+    t.encoder = a.encoder();
+    t.has_tag = a.has_tag();
+    t.tag_types = if t.has_tag { vec!["WMA".into()] } else { vec![] };
+    t.file_type = "WMA".into();
+    (t.seconds, t.bitrate, t.sample_rate, t.bit_depth, t.channels, t.codec) = (a.seconds, a.bitrate, a.sample_rate, a.bit_depth, a.channels, a.codec.clone());
+    let covers = a.covers();
+    if let Some(c) = covers.first() {
+        t.cover = picture_info(&Picture::unchecked(c.data.clone()).mime_type(mime_for(&c.data)).build());
+        t.cover.count = covers.len();
+    }
+    t.readable = true;
+    Ok(())
+}
+
 pub fn read_track(path: &Path) -> Track {
     let mut t = Track { path: path.to_path_buf(), ..Default::default() };
     let mut file=match std::fs::File::open(path){
@@ -292,20 +504,24 @@ pub fn read_track(path: &Path) -> Track {
         t.modified = md.modified().ok();
         t.created = md.created().ok();
     }
-    let parsed=match FileType::from_path(path){
-        Some(kind)=>lofty::probe::Probe::with_file_type(std::io::BufReader::new(&mut file),kind).read(),
-        None=>lofty::read_from(&mut file),
-    };
-    match parsed {
+    if crate::asf::is_asf(path) {
+        if let Err(e) = read_asf(&mut t, &mut file) {
+            t.error = Some(e);
+            t.file_type = t.ext().to_uppercase();
+        }
+        return t;
+    }
+    match file.try_clone().map_err(|e|e.to_string()).and_then(|f|parse(path,f)) {
         Ok(tf) => {
             t.readable = true;
             fill_from_tagged(&mut t, &tf,&mut file);
             if tf.file_type() == FileType::Mp4 {
                 read_mp4_extra(path, &mut t.fields,&mut t.codec);
             }
+            crate::custom::read_into(&mut t.fields, path, tf.file_type());
         }
         Err(e) => {
-            t.error = Some(e.to_string());
+            t.error = Some(e);
             t.file_type = t.ext().to_uppercase();
         }
     }
@@ -414,7 +630,9 @@ fn apply_to_tag(tag: &mut Tag, changes: &BTreeMap<Field, String>) {
                     _ => None,
                 };
                 if let Some(s) = stars {
-                    tag.insert_text(ItemKey::Popularimeter, Popularimeter::windows_media_player(s, 0).to_string());
+                    // lofty reads the rating of an MP4 on MusicBee's scale.
+                    let make = if tag.tag_type() == TagType::Mp4Ilst { Popularimeter::musicbee } else { Popularimeter::windows_media_player };
+                    tag.insert_text(ItemKey::Popularimeter, make(s, 0).to_string());
                 }
             }
             Field::Bpm=>{
@@ -422,6 +640,14 @@ fn apply_to_tag(tag: &mut Tag, changes: &BTreeMap<Field, String>) {
                 if !v.is_empty(){
                     let key=if matches!(tag.tag_type(),TagType::Id3v2|TagType::Mp4Ilst)&&v.parse::<u16>().is_ok(){ItemKey::IntegerBpm}else{ItemKey::Bpm};
                     tag.insert_text(key,v);
+                }
+            }
+            Field::Lyrics => {
+                tag.remove_key(ItemKey::Lyrics);
+                tag.remove_key(ItemKey::UnsyncLyrics);
+                if !v.is_empty() {
+                    let key = if tag.tag_type() == TagType::Id3v2 { ItemKey::UnsyncLyrics } else { ItemKey::Lyrics };
+                    tag.insert_text(key, v);
                 }
             }
             Field::Compilation | Field::Podcast => {
@@ -441,6 +667,9 @@ fn apply_to_tag(tag: &mut Tag, changes: &BTreeMap<Field, String>) {
             _ => {
                 if let Some(k) = key_for(f) {
                     tag.remove_key(k);
+                    if f == Field::Label && tag.tag_type() == TagType::Id3v2 {
+                        tag.remove_key(ItemKey::Publisher);
+                    }
                     if !v.is_empty() {
                         tag.insert_text(k, v);
                     }
@@ -448,6 +677,17 @@ fn apply_to_tag(tag: &mut Tag, changes: &BTreeMap<Field, String>) {
             }
         }
     }
+}
+
+/// The file's tag of this type, or a new one with the fields of whatever tag it had (e.g. ID3v1).
+fn tag_or_new(tf: &TaggedFile, tt: TagType) -> Tag {
+    tf.tag(tt).cloned().unwrap_or_else(|| {
+        let mut t = Tag::new(tt);
+        if let Some(other) = tf.first_tag() {
+            apply_to_tag(&mut t, &fields_from_tag(other));
+        }
+        t
+    })
 }
 
 fn preferred_tag_type(tf: &TaggedFile) -> TagType {
@@ -523,34 +763,35 @@ pub(crate) fn write_fields_then(path: &Path, changes: &BTreeMap<Field, String>, 
 pub(crate) fn write_checked(path:&Path, changes:&BTreeMap<Field,String>,o:&SaveOpts,
     expected:Option<&BTreeMap<Field,String>>,
     finish:impl FnOnce(&mut TaggedFile,&Tag)->Result<(),String>)->Result<(),String>{
-    let mut tf = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    let outside=|fields:&BTreeMap<Field,String>|{
+        let differ=expected.is_some_and(|x|x.iter().any(|(f,v)|fields.get(f).map(String::as_str).unwrap_or("")!=v));
+        if differ {Err(crate::i18n::tr("Tags changed outside the application. Skipped.").to_string())} else {Ok(())}
+    };
+    if crate::asf::is_asf(path) {
+        let mut a = crate::asf::read(path)?;
+        outside(&a.fields())?;
+        a.apply(changes);
+        return a.save(path, o.padding_kb);
+    }
+    let mut tf = load_to_edit(path)?;
     if let Some(expected)=expected {
         let mut fields=tf.primary_tag().or_else(||tf.first_tag()).map(fields_from_tag).unwrap_or_default();
         if tf.file_type()==FileType::Mp4 && expected.keys().any(|f|f.mp4_only()){
             read_mp4_extra(path,&mut fields,&mut String::new());
         }
-        if expected.iter().any(|(f,v)|fields.get(f).map(String::as_str).unwrap_or("")!=v){
-            return Err(crate::i18n::tr("Tags changed outside the application. Skipped.").into());
+        if expected.keys().any(|f|f.is_custom()||crate::custom::alias(tf.primary_tag_type(),*f).is_some()) {
+            crate::custom::read_into(&mut fields,path,tf.file_type());
         }
+        outside(&fields)?;
     }
     let tt = preferred_tag_type(&tf);
-    let mut tag = match tf.tag(tt) {
-        Some(t) => t.clone(),
-        None => {
-            // Start the new tag from whatever the file had (e.g. an ID3v1 tag).
-            let mut t = Tag::new(tt);
-            if let Some(other) = tf.first_tag() {
-                let old = fields_from_tag(other);
-                apply_to_tag(&mut t, &old);
-            }
-            t
-        }
-    };
+    let mut tag = tag_or_new(&tf, tt);
     let generic: BTreeMap<Field, String> = changes.iter().filter(|(f, _)| !f.mp4_only()).map(|(f, v)| (*f, v.clone())).collect();
     apply_to_tag(&mut tag, &generic);
     let w = write_options(o);
-    tag.save_to_path(path, w).map_err(|e| e.to_string())?;
-    finish(&mut tf, &tag)
+    save_tag(path, &tag, w)?;
+    finish(&mut tf, &tag)?;
+    crate::custom::write(path, tf.file_type(), changes, w)
 }
 
 pub(crate) fn finish_fields(path: &Path, changes: &BTreeMap<Field, String>, o: &SaveOpts, tf: &mut TaggedFile, tag: &Tag) -> Result<(), String> {
@@ -622,10 +863,23 @@ fn save_mp4_extra(path: &Path, extra: &[(Field, String)], w: WriteOptions) -> Re
     ilst.save_to_path(path, w).map_err(|e| e.to_string())
 }
 
+fn edit_asf(path: &Path, o: &SaveOpts, keeper: Option<TimeKeeper>, edit: impl FnOnce(&mut crate::asf::Asf)) -> Result<(), String> {
+    let mut a = crate::asf::read(path)?;
+    edit(&mut a);
+    a.save(path, o.padding_kb)?;
+    if let Some(k) = keeper {
+        k.restore();
+    }
+    Ok(())
+}
+
 /// Remove every tag from a file (or only some kinds).
 pub fn remove_tags(path: &Path, o: &SaveOpts, also_id3v1: bool) -> Result<(), String> {
     let keeper = TimeKeeper::new(path, o.dont_change_time);
-    let tf = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    if crate::asf::is_asf(path) {
+        return edit_asf(path, o, keeper, |a| a.clear());
+    }
+    let tf = load_to_edit(path)?;
     for t in tf.tags() {
         let tt = t.tag_type();
         if tt == TagType::Id3v1 && !also_id3v1 {
@@ -639,16 +893,38 @@ pub fn remove_tags(path: &Path, o: &SaveOpts, also_id3v1: bool) -> Result<(), St
     Ok(())
 }
 
+/// `read` one file; a crash inside the tag library becomes an unreadable row.
+pub(crate) fn read_or_error(path: &Path, read: impl FnOnce(&Path) -> Track) -> Track {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(path))).unwrap_or_else(|_| Track {
+        path: path.to_path_buf(),
+        error: Some(crate::i18n::tr("The file is damaged").into()),
+        ..Default::default()
+    })
+}
+
 /// The first picture in the file's tag, if any.
 pub fn read_cover(path: &Path) -> Option<(Vec<u8>, String)> {
-    let tf = lofty::read_from_path(path).ok()?;
+    if crate::asf::is_asf(path) {
+        let mut all = crate::asf::read(path).ok()?.covers();
+        let front = all.iter().position(|c| c.kind == PictureType::CoverFront).unwrap_or(0);
+        return (!all.is_empty()).then(|| asf_cover(all.swap_remove(front))).map(|(data, ext, _)| (data, ext));
+    }
+    let tf = load(path).ok()?;
     let tag = tf.primary_tag().or_else(|| tf.first_tag())?;
     let p = tag.get_picture_type(PictureType::CoverFront).or_else(|| tag.pictures().first())?;
     Some((p.data().to_vec(), p.mime_type().and_then(|m| m.ext()).unwrap_or("jpg").to_string()))
 }
 
+fn asf_cover(c: crate::asf::Cover) -> (Vec<u8>, String, String) {
+    let ext = mime_for(&c.data).ext().unwrap_or("jpg").to_string();
+    (c.data, ext, format!("{:?}", c.kind))
+}
+
 pub fn read_all_covers(path: &Path) -> Vec<(Vec<u8>, String, String)> {
-    let Ok(tf) = lofty::read_from_path(path) else { return vec![] };
+    if crate::asf::is_asf(path) {
+        return crate::asf::read(path).map(|a| a.covers().into_iter().map(asf_cover).collect()).unwrap_or_default();
+    }
+    let Ok(tf) = load(path) else { return vec![] };
     let Some(tag) = tf.primary_tag().or_else(|| tf.first_tag()) else { return vec![] };
     tag.pictures()
         .iter()
@@ -679,9 +955,12 @@ pub fn mime_for(data: &[u8]) -> MimeType {
 /// Replace the file's pictures with these images (empty list removes them).
 pub fn set_covers(path: &Path, images: &[Vec<u8>], o: &SaveOpts) -> Result<(), String> {
     let keeper = TimeKeeper::new(path, o.dont_change_time);
-    let tf = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    if crate::asf::is_asf(path) {
+        return edit_asf(path, o, keeper, |a| a.set_covers(images, o.mark_cover_front));
+    }
+    let tf = load_to_edit(path)?;
     let tt = tf.primary_tag_type();
-    let mut tag = tf.tag(tt).cloned().unwrap_or_else(|| Tag::new(tt));
+    let mut tag = tag_or_new(&tf, tt);
     while !tag.pictures().is_empty() {
         tag.remove_picture(0);
     }
@@ -690,7 +969,7 @@ pub fn set_covers(path: &Path, images: &[Vec<u8>], o: &SaveOpts) -> Result<(), S
         let pic = Picture::unchecked(data.clone()).pic_type(pt).mime_type(mime_for(data)).build();
         tag.push_picture(pic);
     }
-    tag.save_to_path(path, write_options(o)).map_err(|e| e.to_string())?;
+    save_tag(path, &tag, write_options(o))?;
     if let Some(k) = keeper {
         k.restore();
     }
@@ -720,7 +999,10 @@ pub fn resize_image(data: &[u8], max_dim: u32, quality: u8, to_jpeg: bool) -> Op
 /// mode 0: ID3v1 -> ID3v2, 1: ID3v2 -> ID3v1. exists: 0 skip, 1 only blank fields, 2 overwrite all.
 pub fn sync_id3(path: &Path, mode: u8, exists_policy: u8, case: Option<&dyn Fn(&str) -> String>, o: &SaveOpts) -> Result<bool, String> {
     let keeper = TimeKeeper::new(path, o.dont_change_time);
-    let tf = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    if crate::asf::is_asf(path) {
+        return Ok(false);
+    }
+    let tf = load_to_edit(path)?;
     if tf.file_type() != FileType::Mpeg {
         return Ok(false);
     }
@@ -746,7 +1028,7 @@ pub fn sync_id3(path: &Path, mode: u8, exists_policy: u8, case: Option<&dyn Fn(&
         .filter(|(f, _)| exists_policy != 1 || dst_f.get(f).map(|s| s.is_empty()).unwrap_or(true))
         .collect();
     apply_to_tag(&mut dst, &changes);
-    dst.save_to_path(path, write_options(o)).map_err(|e| e.to_string())?;
+    save_tag(path, &dst, write_options(o))?;
     if let Some(k) = keeper {
         k.restore();
     }
@@ -755,6 +1037,6 @@ pub fn sync_id3(path: &Path, mode: u8, exists_policy: u8, case: Option<&dyn Fn(&
 
 /// Fields of the file's ID3v1 tag (for "Copy from ID3v1 Tag" in the editor).
 pub fn read_id3v1(path: &Path) -> Option<BTreeMap<Field, String>> {
-    let tf = lofty::read_from_path(path).ok()?;
+    let tf = load(path).ok()?;
     tf.tag(TagType::Id3v1).map(fields_from_tag)
 }

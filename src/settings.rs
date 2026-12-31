@@ -24,7 +24,6 @@ pub struct Settings {
     pub backup_days: u32,
     pub backup_mb: u32,
     // General
-    pub dont_close_editor_on_error: bool,
     pub dont_change_timestamp: bool,
     pub dont_rename_if_exists: bool,
     pub capitalize_symbols: String,
@@ -97,12 +96,10 @@ pub struct Settings {
     pub save_comment_encodedby_on_exit: bool,
     pub saved_comment: String,
     pub saved_encoded_by: String,
-    pub save_focused_field_on_next: bool,
     pub dj_editor: bool,
     pub swap_copyright_album_artist: bool,
     pub full_row_select: bool,
     pub reset_web_checks: bool,
-    pub reset_multi_checks: bool,
     pub show_any_folder_image: bool,
     pub long_name_warning: bool,
     pub mark_cover_front: bool,
@@ -112,8 +109,6 @@ pub struct Settings {
     pub id3v1_on_id3v2_save: u8,
     pub id3v1_on_ape_save: u8,
     pub skip_id3v1_comment: bool,
-    pub save_cover_path: bool,
-    pub last_cover_path: String,
     pub remove_disc_leading_zero: bool,
     pub no_leading_zero_autofill: bool,
     // Masks and history
@@ -170,7 +165,6 @@ impl Default for Settings {
             backup_dir: String::new(),
             backup_days: 30,
             backup_mb: 4096,
-            dont_close_editor_on_error: true,
             dont_change_timestamp: false,
             dont_rename_if_exists: false,
             capitalize_symbols: crate::text::DEFAULT_CAPITALIZE_SYMBOLS.into(),
@@ -236,12 +230,10 @@ impl Default for Settings {
             save_comment_encodedby_on_exit: false,
             saved_comment: String::new(),
             saved_encoded_by: String::new(),
-            save_focused_field_on_next: true,
             dj_editor: false,
             swap_copyright_album_artist: false,
             full_row_select: true,
             reset_web_checks: false,
-            reset_multi_checks: false,
             show_any_folder_image: false,
             long_name_warning: true,
             mark_cover_front: true,
@@ -250,8 +242,6 @@ impl Default for Settings {
             id3v1_on_id3v2_save: 1,
             id3v1_on_ape_save: 1,
             skip_id3v1_comment: false,
-            save_cover_path: false,
-            last_cover_path: String::new(),
             remove_disc_leading_zero: false,
             no_leading_zero_autofill: false,
             rename_mask: "%1 - %2".into(),
@@ -325,8 +315,36 @@ pub(crate) fn path() -> PathBuf {
 }
 
 impl Settings {
-    pub fn load() -> Settings {
-        std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    /// The saved settings. When the file is damaged, the readable values are kept and the
+    /// second value tells where the old file was copied (or why it could not be kept).
+    pub fn load() -> (Settings, Option<Result<PathBuf, String>>) {
+        Settings::load_from(&path())
+    }
+    pub(crate) fn load_from(path: &std::path::Path) -> (Settings, Option<Result<PathBuf, String>>) {
+        let data = match std::fs::read(path) {
+            Ok(d) => d,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
+            Err(e) => return (Settings::default(), Some(Err(e.to_string()))),
+        };
+        let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data);
+        if let Ok(s) = serde_json::from_slice(data) {
+            return (s, None);
+        }
+        let bad = path.with_file_name("settings.bad.json");
+        let kept = std::fs::copy(path, &bad).map(|_| bad).map_err(|e| e.to_string());
+        (Settings::salvage(data).unwrap_or_default(), Some(kept))
+    }
+    /// Take over every value that can be read on its own.
+    fn salvage(data: &[u8]) -> Option<Settings> {
+        let saved: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(data).ok()?;
+        let mut all = serde_json::to_value(Settings::default()).ok()?;
+        for (k, v) in saved {
+            let Some(old) = all.get_mut(&k).map(|slot| std::mem::replace(slot, v)) else { continue };
+            if serde_json::from_value::<Settings>(all.clone()).is_err() {
+                all[&k] = old;
+            }
+        }
+        serde_json::from_value(all).ok()
     }
     pub fn save(&self) -> std::io::Result<()> {
         self.save_to(&path())

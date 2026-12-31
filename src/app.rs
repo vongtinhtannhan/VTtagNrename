@@ -23,6 +23,9 @@ pub enum LoadMsg {
     /// Still looking for files: how many music files so far, and the folder being searched.
     Scanning(usize, PathBuf),
     Found(usize),
+    /// Playlist entries whose file is gone.
+    Missing(usize),
+    Failed(String),
     Batch(Vec<Track>),
     Done,
 }
@@ -68,6 +71,12 @@ pub struct Toast {
     pub since: std::time::Instant,
 }
 
+#[derive(Clone, Debug)]
+enum Filter {
+    Pattern(String),
+    Words(Vec<String>),
+}
+
 pub struct App {
     pub file_progress: Option<std::sync::Arc<std::sync::Mutex<FileProgress>>>,
     pub file_job: Option<FileJob>,
@@ -76,7 +85,8 @@ pub struct App {
     pub address: String,
     pub tracks: Vec<Track>,
     pub hidden: HashSet<usize>,
-    active_filter: Option<(String, String)>,
+    /// Field, and either a pattern for a whole value or words to look for.
+    active_filter: Option<(String, Filter)>,
     pub(crate) load_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub manual_order: Option<Vec<usize>>,
     pub rows: Vec<Row>,
@@ -97,6 +107,10 @@ pub struct App {
     pub web_job_since: Option<std::time::Instant>,
     /// Where the file list is drawn (the loading card is centred on it).
     pub central_rect: Option<eframe::egui::Rect>,
+    /// What the side panel showed when it was last laid out.
+    /// Passes still to draw unseen before showing it.
+    pub settle: u8,
+    pub laid_out: Option<(crate::ui_modes::Mode, u8, Vec<usize>)>,
     pub load_found: usize,
     pub load_done: usize,
     pub tree_children: HashMap<PathBuf, Vec<PathBuf>>,
@@ -115,6 +129,8 @@ pub struct App {
     pub display_cache: Vec<usize>,
     /// Put the keyboard focus in the address bar (Ctrl+L).
     pub focus_address: bool,
+    /// The path is being typed; otherwise its parts are shown as buttons.
+    pub editing_address: bool,
     pub tag_clip: Option<BTreeMap<Field, String>>,
     pub status: String,
     pub dlg: Dialogs,
@@ -138,6 +154,70 @@ pub struct App {
     pub widths_dirty: bool,
     pub table_rev: u64,
     pub toast: Option<Toast>,
+    /// Drives shown in the folder tree and when they were last looked up.
+    pub drives_cache: Option<(std::time::Instant, Vec<PathBuf>)>,
+    /// Close the window once the pending tag edits are saved or discarded.
+    pub close_pending: bool,
+    pub nav: crate::nav::Nav,
+    pub player: crate::player::Player,
+    /// The playlist shown instead of a folder's files.
+    pub playlist: Option<PathBuf>,
+    /// Scroll the folder tree to the open folder on the next frame.
+    pub scroll_tree: bool,
+    /// Rows that fit in the list (PageUp / PageDown).
+    pub page_rows: usize,
+    /// Scroll position of the list, and the one to go back to after a refresh.
+    pub table_offset: f32,
+    pub restore_offset: Option<f32>,
+    /// The place `tracks` was read from, and what to put back after reading it again.
+    loaded: Option<PathBuf>,
+    keep: Option<crate::nav::Keep>,
+    load_problem: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Move,
+    Park,
+    Unpark,
+}
+
+/// The order that never needs a name still in use. Files that pass their names around in a
+/// ring have no such order: the first one steps aside (`Park`) and moves last (`Unpark`).
+fn rename_order(tracks: &[Track], plan: &[RenameStep]) -> Vec<(usize, Part)> {
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let moves = |s: &RenameStep| matches!(&s.target, Ok(Some(t)) if *t != tracks[s.file].path);
+    let sources: HashMap<String, usize> = plan.iter().enumerate().filter(|(_, s)| moves(s)).map(|(k, s)| (key(&tracks[s.file].path), k)).collect();
+    let next = |k: usize| match &plan[k].target {
+        Ok(Some(t)) if moves(&plan[k]) => sources.get(&key(t)).copied().filter(|&j| j != k),
+        _ => None,
+    };
+    let mut seen = vec![false; plan.len()];
+    let mut out = vec![];
+    for k in 0..plan.len() {
+        if std::mem::replace(&mut seen[k], true) {
+            continue;
+        }
+        let mut chain = vec![k];
+        let mut at = k;
+        let mut ring = false;
+        while let Some(j) = next(at) {
+            ring = j == k;
+            if std::mem::replace(&mut seen[j], true) {
+                break;
+            }
+            chain.push(j);
+            at = j;
+        }
+        if ring {
+            out.push((k, Part::Park));
+            out.extend(chain[1..].iter().rev().map(|&j| (j, Part::Move)));
+            out.push((k, Part::Unpark));
+        } else {
+            out.extend(chain.iter().rev().map(|&j| (j, Part::Move)));
+        }
+    }
+    out
 }
 
 fn empty_cover() -> Cover {
@@ -146,7 +226,7 @@ fn empty_cover() -> Cover {
 
 impl App {
     pub fn new(start: Option<PathBuf>, screenshot: Option<PathBuf>) -> App {
-        let s = Settings::load();
+        let (s, problem) = Settings::load();
         crate::i18n::set_lang(crate::i18n::Lang::from_code(&s.language));
         let mut app = App {
             folder: PathBuf::new(),
@@ -173,6 +253,8 @@ impl App {
             load_current: String::new(),
             web_job_since: None,
             central_rect: None,
+            settle: 0,
+            laid_out: None,
             load_found: 0,
             load_done: 0,
             tree_children: HashMap::new(),
@@ -185,6 +267,7 @@ impl App {
 
             display_cache: vec![],
             focus_address: false,
+            editing_address: false,
             tag_clip: None,
             status: tr("Ready").into(),
             dlg: Dialogs::default(),
@@ -192,7 +275,7 @@ impl App {
             preview_due:None,folder_pending:None,preview: None,
             data_rev: 0,
             apply_requested: false,
-            filter_field: "Title".into(),
+            filter_field: crate::nav::ANY_FIELD.into(),
             filter_text: String::new(),
             folder_cover: empty_cover(),
             file_cover: empty_cover(),
@@ -203,8 +286,24 @@ impl App {
             widths_dirty: false,
             table_rev: 0,
             toast: None,
+            drives_cache: None,
+            close_pending: false,
+            nav: Default::default(),
+            player: Default::default(),
+            playlist: None,
+            scroll_tree: false,
+            page_rows: 20,
+            table_offset: 0.0,
+            restore_offset: None,
+            loaded: None,
+            keep: None,
+            load_problem: String::new(),
             s,
         };
+        app.dlg.message = problem.map(|p| match p {
+            Ok(kept) => trf("Some settings could not be read and were reset. The old settings file was kept as:\n{}", &[&kept.display()]),
+            Err(e) => trf("The settings could not be read: {}", &[&e]),
+        });
         let start = start.or_else(|| {
             if app.screenshot.is_some() {
                 return None;
@@ -262,26 +361,41 @@ impl App {
 
     // ---------- loading ----------
 
-    pub fn open_folder(&mut self, folder: PathBuf) {
-        if !folder.is_dir() {
-            self.status = trf("Folder not found: {}", &[&folder.display()]);
-            return;
+    /// Open a folder, or a playlist as a list of files.
+    pub fn open_folder(&mut self, to: PathBuf) {
+        let here = self.place();
+        if self.enter(to) && !here.as_os_str().is_empty() && self.place() != here {
+            self.nav.back.push(here);
+            self.nav.forward.clear();
+        }
+    }
+
+    /// `open_folder` without touching the back and forward lists. False when it stays here.
+    pub(crate) fn enter(&mut self, to: PathBuf) -> bool {
+        let playlist = to.is_file() && crate::playlist::is_playlist(&to);
+        if !playlist && !to.is_dir() {
+            self.status = trf("Folder not found: {}", &[&to.display()]);
+            return false;
         }
         if self.inspector_has_edits() {
             self.dlg.message=Some(tr("Save or discard pending edits first.").into());
-            return;
+            return false;
         }
-        if self.folder != folder {
+        let to = self.on_disk(&to);
+        if self.place() != to {
             self.history = Default::default();
             self.safety.retries.clear();
         }
-        self.folder = folder.clone();
-        self.address = folder.to_string_lossy().to_string();
-        let f = self.address.clone();
-        self.s.push_history(&f);
-        self.s.last_folder = f;
+        self.folder = if playlist { to.parent().unwrap_or(Path::new("")).to_path_buf() } else { to.clone() };
+        self.address = to.to_string_lossy().to_string();
+        self.playlist = playlist.then_some(to);
+        self.s.push_history(&self.address);
+        self.s.last_folder = self.folder.to_string_lossy().to_string();
+        let folder = self.folder.clone();
         self.expand_tree_to(&folder);
+        self.scroll_tree = true;
         self.reload();
+        true
     }
 
     /// Dialogs that keep indices into `tracks` must close when the list is rebuilt,
@@ -299,17 +413,30 @@ impl App {
             self.dlg.message=Some(tr("Save or discard pending edits first.").into());
             return;
         }
+        // Reading the same place again keeps the selection and the scroll position.
+        let place = Some(self.place());
+        self.keep = if self.loaded != place {
+            None
+        } else if self.loading.is_some() && self.keep.is_some() {
+            self.keep.take()
+        } else {
+            Some(self.keep_view())
+        };
+        self.loaded = place;
+        self.load_problem.clear();
         self.close_index_dialogs();
         self.tracks.clear();
         self.hidden.clear();
         self.manual_order = None;
         self.highlighted.clear();
         self.focus = None;
+        self.anchor = None;
 
         self.fit_pending = true;
         self.rows_dirty = true;
         self.collapsed.clear();
         let folder = self.folder.clone();
+        let playlist = self.playlist.clone();
         let recursive = self.s.search_subfolders;
         self.load_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         self.load_cancel = Default::default();
@@ -325,9 +452,20 @@ impl App {
                     let _ = tx.send(LoadMsg::Scanning(n, d.to_path_buf()));
                 }
             };
-            collect_files(&folder, recursive, &mut files, &cancel, &mut report);
+            if let Some(list) = playlist {
+                match crate::playlist::read(&list) {
+                    Ok(entries) => files = entries,
+                    Err(e) => { let _ = tx.send(LoadMsg::Failed(format!("{}: {e}", list.display()))); }
+                }
+                let named = files.len();
+                files.retain(|p| p.is_file());
+                let _ = tx.send(LoadMsg::Missing(named - files.len()));
+                files.retain(|p| track::is_music_file(p));
+            } else {
+                collect_files(&folder, recursive, &mut files, &cancel, &mut report);
+                files.sort_by_cached_key(|p| p.to_string_lossy().to_lowercase());
+            }
             if cancel.load(std::sync::atomic::Ordering::Relaxed) { return; }
-            files.sort_by_cached_key(|p| p.to_string_lossy().to_lowercase());
             let _ = tx.send(LoadMsg::Found(files.len()));
             let mut batch = vec![];
             let mut sent = std::time::Instant::now();
@@ -338,7 +476,7 @@ impl App {
                 if let Some(ms) = slow {
                     std::thread::sleep(std::time::Duration::from_millis(ms));
                 }
-                batch.push(track::read_track(&p));
+                batch.push(track::read_or_error(&p, track::read_track));
                 // Send in small groups, and at least every 120 ms for slow files.
                 if batch.len() >= 16 || sent.elapsed() >= std::time::Duration::from_millis(120) {
                     sent = std::time::Instant::now();
@@ -360,16 +498,59 @@ impl App {
         self.status = trf("Reading {} ...", &[&self.folder.display()]);
     }
 
+    pub fn set_subfolders(&mut self, on: bool) {
+        if self.inspector_has_edits() {
+            self.dlg.message = Some(tr("Save or discard pending edits first.").into());
+            return;
+        }
+        self.s.search_subfolders = on;
+        self.reload();
+    }
+
+    /// The window may close now; otherwise the user is asked about unsaved edits.
+    pub fn allow_close(&mut self) -> bool {
+        self.dlg.closing = self.inspector_has_edits();
+        !self.dlg.closing
+    }
+
+    pub fn close_choice(&mut self, save: bool) {
+        self.dlg.closing = false;
+        self.close_pending = true;
+        if save {
+            self.inspector_save();
+        } else {
+            self.inspector_discard();
+        }
+    }
+
+    /// True once, when a close that waited for unsaved edits can go on.
+    pub fn close_ready(&mut self) -> bool {
+        // Saving several files first shows a review; a failed save shows a message.
+        if !self.close_pending || self.file_job.is_some() || self.any_dialog() {
+            return false;
+        }
+        self.close_pending = false;
+        !self.inspector_has_edits()
+    }
+
     pub fn poll_loading(&mut self) {
         let Some(rx) = &self.loading else { return };
         let mut finished = false;
-        while let Ok(m) = rx.try_recv() {
+        // `broken`: the reader ended without saying it was done.
+        let broken = loop {
+            let m = match rx.try_recv() {
+                Ok(m) => m,
+                Err(e) => break !finished && e == std::sync::mpsc::TryRecvError::Disconnected,
+            };
             match m {
                 LoadMsg::Scanning(n, d) => {
                     self.load_scanned = n;
                     self.load_scan_dir = d.to_string_lossy().to_string();
                 }
                 LoadMsg::Found(n) => self.load_found = n,
+                LoadMsg::Missing(0) => {}
+                LoadMsg::Missing(n) => self.load_problem = trf("{} file(s) in the playlist were not found", &[&n]),
+                LoadMsg::Failed(e) => self.load_problem = e,
                 LoadMsg::Batch(b) => {
                     self.load_done += b.len();
                     if let Some(t) = b.last() {
@@ -380,14 +561,21 @@ impl App {
                 }
                 LoadMsg::Done => finished = true,
             }
-        }
-        if finished {
+        };
+        if finished || broken {
             self.loading = None;
             self.load_started = None;
             self.after_open_selection();
-            self.status = trf("{} files in {}", &[&self.tracks.len(), &self.folder.display()]);
+            self.status = trf("{} files in {}", &[&self.tracks.len(), &self.place().display()]);
             if self.s.random_sort {
                 self.shuffle();
+            }
+            if !self.load_problem.is_empty() {
+                let problem = std::mem::take(&mut self.load_problem);
+                self.notify(problem, true);
+            }
+            if broken {
+                self.notify(trf("Reading stopped unexpectedly: {} of {} files read", &[&self.load_done, &self.load_found]), true);
             }
         }
     }
@@ -398,6 +586,9 @@ impl App {
         if self.loading.take().is_some() {
             self.load_started = None;
             self.rows_dirty = true;
+            if let Some(k) = self.keep.take() {
+                self.restore_view(k);
+            }
             self.status = trf("Stopped: {} of {} files read", &[&self.load_done, &self.load_found]);
         }
     }
@@ -405,20 +596,23 @@ impl App {
     fn after_open_selection(&mut self) {
         let all: Vec<usize> = (0..self.tracks.len()).collect();
         let target: BTreeSet<usize> = match self.s.after_open_selection {
-            0 => all.iter().copied().filter(|&i| self.tracks[i].folder() == self.folder).collect(),
-            1 => all.into_iter().collect(),
+            0 if self.playlist.is_none() => all.iter().copied().filter(|&i| self.tracks[i].folder() == self.folder).collect(),
+            0 | 1 => all.into_iter().collect(),
             _ => BTreeSet::new(),
         };
         if self.s.use_checkboxes {
             self.highlighted = target;
         }
-        if !self.s.autoexpand_folders && self.s.search_subfolders && !self.s.flat_list {
+        if !self.s.autoexpand_folders && self.grouped() {
             for t in &self.tracks {
                 if t.folder() != self.folder {
                     self.collapsed.insert(t.folder());
                 }
             }
             self.rows_dirty = true;
+        }
+        if let Some(k) = self.keep.take() {
+            self.restore_view(k);
         }
     }
 
@@ -459,8 +653,37 @@ impl App {
         }
     }
 
+    /// Drives for the folder tree. Probing them is slow, so it isn't done on every frame.
+    pub fn drive_list(&mut self) -> Vec<PathBuf> {
+        match &self.drives_cache {
+            Some((at, d)) if at.elapsed() < std::time::Duration::from_secs(3) => d.clone(),
+            _ => {
+                let d = drives();
+                self.drives_cache = Some((std::time::Instant::now(), d.clone()));
+                d
+            }
+        }
+    }
+
+    pub fn create_subfolder(&mut self) {
+        let mut n = 1;
+        let mut p = self.folder.join(tr("New Folder"));
+        while p.exists() {
+            n += 1;
+            p = self.folder.join(trf("New Folder ({})", &[&n]));
+        }
+        match std::fs::create_dir(&p) {
+            Ok(()) => {
+                self.refresh_tree();
+                self.status = trf("Created {}", &[&p.display()]);
+            }
+            Err(e) => self.dlg.message = Some(format!("{}: {e}", p.display())),
+        }
+    }
+
     pub fn refresh_tree(&mut self) {
         self.tree_children.clear();
+        self.drives_cache = None;
     }
 
     // ---------- rows, sorting, filtering ----------
@@ -468,14 +691,25 @@ impl App {
     pub fn sort_key(&self, i: usize, col: &str) -> String {
         let t = &self.tracks[i];
         match col {
-            "Track #" | "Disc #" | "BPM" | "Year" => {
-                let f = if col == "Track #" { Field::Track } else if col == "Disc #" { Field::Disc } else if col == "BPM" { Field::Bpm } else { Field::Year };
+            "Year" => {
+                // The year first, then the rest of a full date such as 2021-05-01.
+                let y = t.get(Field::Year).trim();
+                let digits: String = y.chars().take_while(|c| c.is_ascii_digit()).take(4).collect();
+                format!("{:0>4}{y}", digits)
+            }
+            "BPM" => {
+                let n: f64 = t.get(Field::Bpm).trim().replace(',', ".").parse().unwrap_or(0.0);
+                format!("{:016.3}", if n.is_finite() { n.max(0.0) } else { 0.0 })
+            }
+            "Track #" | "Disc #" => {
+                let f = if col == "Track #" { Field::Track } else { Field::Disc };
                 let n: u64 = t.get(f).split('/').next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
                 format!("{:012}", n)
             }
             "Bitrate" => format!("{:012}", t.bitrate),
             "Play time" => format!("{:012}", t.seconds),
             "Size" => format!("{:015}", t.size),
+            "Cover size" => format!("{:015}", if t.cover.count > 0 { t.cover.bytes } else { 0 }),
             "Sample rate" => format!("{:012}", t.sample_rate),
             "Bit depth" => format!("{:012}", t.bit_depth),
             "Channels"=>format!("{:012}",t.channels),
@@ -553,7 +787,7 @@ impl App {
                 v = keyed.into_iter().map(|k| k.3).collect();
             }
         }
-        if self.s.search_subfolders && !self.s.flat_list {
+        if self.grouped() {
             // Keep files grouped by folder (stable inside each folder).
             let mut order: Vec<PathBuf> = vec![];
             let mut groups: HashMap<PathBuf, Vec<usize>> = HashMap::new();
@@ -574,7 +808,7 @@ impl App {
         let files = self.compute_display_files();
         self.display_cache = files.clone();
         let mut rows = vec![];
-        if self.s.search_subfolders && !self.s.flat_list {
+        if self.grouped() {
             let mut cur: Option<PathBuf> = None;
             let mut counts: HashMap<PathBuf, usize> = HashMap::new();
             for &i in &files {
@@ -599,16 +833,27 @@ impl App {
     }
 
     fn matches_filter(&self, i: usize) -> bool {
-        self.active_filter.as_ref().is_none_or(|(field, pattern)| {
-            text::wildcard_match(pattern, &crate::export::column_value(&self.tracks[i], field))
-        })
+        let Some((field, filter)) = &self.active_filter else { return true };
+        let t = &self.tracks[i];
+        let fold = |s: &str| crate::commands::fold(s);
+        let values: Vec<String> = if field == crate::nav::ANY_FIELD {
+            let tags = t.fields.iter().filter(|(f, _)| **f != Field::Lyrics).map(|(_, v)| fold(v));
+            std::iter::once(fold(&t.file_name())).chain(tags).collect()
+        } else {
+            vec![fold(&crate::export::column_value(t, field))]
+        };
+        match filter {
+            Filter::Pattern(p) => values.iter().any(|v| text::wildcard_match(p, v)),
+            Filter::Words(w) => w.iter().all(|w| values.iter().any(|v| v.contains(w))),
+        }
     }
 
     pub fn apply_filter(&mut self) {
-        let p = self.filter_text.trim();
+        // Accents and capitals never matter.
+        let p = crate::commands::fold(self.filter_text.trim());
         self.active_filter = (!p.is_empty()).then(|| {
-            let pattern = if p.contains(['*', '?']) { p.to_owned() } else { format!("*{p}*") };
-            (self.filter_field.clone(), pattern)
+            let filter = if p.contains(['*', '?']) { Filter::Pattern(p) } else { Filter::Words(p.split_whitespace().map(str::to_owned).collect()) };
+            (self.filter_field.clone(), filter)
         });
         self.rows_dirty = true;
         let shown = self.display_files().len();
@@ -656,22 +901,18 @@ impl App {
         self.focus.and_then(|i| self.tracks.get(i))
     }
 
+    /// Files are listed under their folder. A playlist keeps its own order instead.
+    pub fn grouped(&self) -> bool {
+        self.s.search_subfolders && !self.s.flat_list && self.playlist.is_none()
+    }
+
+    pub fn in_collapsed_folder(&self, i: usize) -> bool {
+        self.grouped() && self.collapsed.contains(&self.tracks[i].folder())
+    }
+
+    /// Go to the previous (-1) or next (1) row of the list.
     pub fn move_focus(&mut self, delta: i32) -> bool {
-        let files = self.display_files();
-        let Some(f) = self.focus else { return false };
-        let Some(pos) = files.iter().position(|&x| x == f) else { return false };
-        let np = pos as i32 + delta;
-        if np < 0 || np as usize >= files.len() {
-            return false;
-        }
-        let ni = files[np as usize];
-        self.focus = Some(ni);
-        if !self.s.use_checkboxes {
-            self.highlighted.clear();
-            self.highlighted.insert(ni);
-        }
-        self.scroll_to_focus = true;
-        true
+        self.focus.is_some() && self.move_row(crate::nav::Step::Rows(delta), false)
     }
 
     pub fn move_file(&mut self, up: bool) {
@@ -734,13 +975,17 @@ impl App {
                 track::write_checked(stage,&changes,&o,Some(&expected),|tf,tag|track::finish_fields(stage,&changes,&o,tf,tag))?;
             }
             if let Some(data)=cover {track::set_covers(stage,std::slice::from_ref(data),&o)?;}
-            if approved.is_some(){
+            if !changes.is_empty(){
                 let check=track::read_track(stage);
                 for (&f,v) in &changes {
-                    if !crate::review::equivalent(f,check.get(f),v){
+                    // Shown for review: exactly that value. Typed: the format may write it its own way, but not drop it.
+                    let kept=if approved.is_some() {crate::review::equivalent(f,check.get(f),v)} else {crate::review::kept(f,check.get(f),v)};
+                    if !kept{
                         return Err(trf("Cannot preserve the proposed value for {}", &[&crate::i18n::tr_any(f.label())]));
                     }
                 }
+            }
+            if approved.is_some(){
                 if let Some(image)=cover{
                     if track::read_cover(stage).is_none_or(|(data,_)|data!=*image){return Err(tr("Artwork verification failed").into());}
                 }
@@ -835,14 +1080,15 @@ impl App {
         let raw: Vec<_> = files.iter().enumerate().map(|(n, &i)| {
                 let t = &self.tracks[i];
                 if !text::has_needed_data(mask, t) {
-                    return (i, None);
+                    return (i, None, None);
                 }
                 let ctx = MaskContext { track: t, file_number: n + 1, number_width: width, remove_disc_leading_zero: self.s.remove_disc_leading_zero };
                 let name = text::styled_name(&text::expand_mask(mask, &ctx, &vars), &st);
-                if name.trim().is_empty() {
-                    return (i, None);
+                if name.trim().is_empty() || !text::mask_has_value(mask, &ctx, &vars) {
+                    return (i, None, None);
                 }
-                let mut p = t.folder();
+                let (mut p, name) = mask_root(mask, &name).unwrap_or_else(|| (t.folder(), &name));
+                let bad = text::illegal_char(name);
                 for part in name.split('\\') {
                     if part == ".." {
                         p.pop();
@@ -853,20 +1099,30 @@ impl App {
                 let ext = t.ext();
                 let file = format!("{}.{}", p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), ext);
                 p.set_file_name(file);
-                (i, Some(p))
+                (i, Some(p), bad)
             })
             .collect();
         let key = |p: &Path| p.to_string_lossy().to_lowercase();
         let mut counts = HashMap::new();
-        for (_, p) in &raw {
+        for (_, p, _) in &raw {
             if let Some(p) = p { *counts.entry(key(p)).or_insert(0) += 1; }
         }
         let mut reserved: HashSet<_> = counts.keys().cloned().collect();
-        raw.into_iter().map(|(file, requested)| {
-            let target = match requested.as_deref() {
+        // Files that get another name themselves: their present name is free for another one.
+        let source = |file: usize| key(&self.tracks[file].path);
+        let mut leaving: HashSet<String> = raw.iter()
+            .filter(|(i, p, bad)| bad.is_none() && p.as_ref().is_some_and(|p| counts[&key(p)] == 1 && *p != self.tracks[*i].path))
+            .map(|r| source(r.0))
+            .collect();
+        let wants: HashMap<String, usize> = raw.iter().enumerate().filter_map(|(k, r)| Some((key(r.1.as_ref()?), k))).collect();
+        let mut resolve = |k: usize, leaving: &HashSet<String>| {
+            let (file, requested, bad) = &raw[k];
+            let file = *file;
+            match requested.as_deref() {
                 None => Ok(None),
+                Some(_) if bad.is_some() => Err(trf("Windows does not allow the character {} in a name.", &[&bad.unwrap_or_default()])),
                 Some(p) if counts[&key(p)] > 1 => Err(tr("Two or more selected files would get this name.").to_owned()),
-                Some(p) => self.unique_target(p, &self.tracks[file].path, &reserved)
+                Some(p) => self.unique_target(p, &self.tracks[file].path, &reserved, leaving)
                     .ok_or_else(|| tr("A file with this name already exists; it will be skipped.").to_owned())
                     .and_then(|dest| {
                         if self.s.long_name_warning && dest.to_string_lossy().chars().count() > 259 {
@@ -876,18 +1132,36 @@ impl App {
                             Ok(Some(dest))
                         }
                     })
-            };
-            RenameStep { file, requested, target }
-        }).collect()
+            }
+        };
+        let mut targets: Vec<_> = (0..raw.len()).map(|k| resolve(k, &leaving)).collect();
+        // One that stays after all keeps its name: look again at the file that wanted it.
+        let mut stuck: Vec<usize> = (0..raw.len()).filter(|&k| leaving.contains(&source(raw[k].0)) && !matches!(targets[k], Ok(Some(_)))).collect();
+        while let Some(k) = stuck.pop() {
+            let name = source(raw[k].0);
+            leaving.remove(&name);
+            if let Some(&j) = wants.get(&name).filter(|&&j| j != k && targets[j].is_ok()) {
+                targets[j] = resolve(j, &leaving);
+                if targets[j].is_err() {
+                    stuck.push(j);
+                }
+            }
+        }
+        raw.into_iter().zip(targets).map(|((file, requested, _), target)| RenameStep { file, requested, target }).collect()
     }
 
-    fn unique_target(&self, target: &Path, source: &Path, reserved: &HashSet<String>) -> Option<PathBuf> {
-        if !target.exists() || paths_equal(target, source) {
+    fn unique_target(&self, target: &Path, source: &Path, reserved: &HashSet<String>, leaving: &HashSet<String>) -> Option<PathBuf> {
+        if !target.exists() || paths_equal(target, source) || leaving.contains(&target.to_string_lossy().to_lowercase()) {
             return Some(target.to_path_buf());
         }
         if self.s.dont_rename_if_exists {
             return None;
         }
+        Self::free_name(target, reserved)
+    }
+
+    /// "name (1).ext", "name (2).ext"… : the first one not in use.
+    fn free_name(target: &Path, reserved: &HashSet<String>) -> Option<PathBuf> {
         let stem = target.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let ext = target.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         for n in 1..10000 {
@@ -909,8 +1183,24 @@ impl App {
             self.folder.to_string_lossy().to_string(),
             plan.len(),
         );
-        for step in plan {
-            if self.progress_cancelled() {
+        // Files that trade names: one waits under a temporary name while the others move.
+        let mut parked: Option<PathBuf> = None;
+        for (k, part) in rename_order(&self.tracks, &plan) {
+            let step = plan[k].clone();
+            if part == Part::Park {
+                let src = self.tracks[step.file].path.clone();
+                let temp = src.with_file_name(format!("{}{:016x}.{}", file_ops::TEMP_PREFIX, rand::random::<u64>(), self.tracks[step.file].ext()));
+                let previous = file_id(&src).ok();
+                // A cancelled or failed ring simply doesn't start; its files then report the taken name.
+                if !self.progress_cancelled() && self.logged("rename",&src,Some(&temp),||file_ops::rename_new(&src,&temp)).is_ok() {
+                    self.follow_file(&src, &temp, previous);
+                    undo.push(Item{path:temp.clone(),change:Change::Rename(src.clone()),id:file_id(&temp).ok()});
+                    self.tracks[step.file].path = temp;
+                    parked = Some(src);
+                }
+                continue;
+            }
+            if self.progress_cancelled() && parked.is_none() {
                 self.note_event("rename",&self.tracks[step.file].path.clone(),"cancelled","");
                 self.progress_result(None);
                 continue;
@@ -954,27 +1244,52 @@ impl App {
                     continue;
                 }
             }
-            let result=self.logged("rename",&src,Some(&target),||file_ops::rename_new(&src,&target));
+            let previous = file_id(&src).ok();
+            // The mask may name another drive, so this can be a real move.
+            let result=self.logged("rename",&src,Some(&target),||file_ops::move_new(&src,&target));
             match result {
                 Ok(()) => {
                     let id = file_id(&target).ok();
-                    self.follow_file(&src, &target, id);
+                    self.follow_file(&src, &target, previous);
                     undo.push(Item{path:target.clone(),change:Change::Rename(src.clone()),id});
                     self.tracks[i].path = target;
                     self.progress_result(Some(true));
                 }
                 Err(e) => {
-                    fails.push(format!("{}: {}", src.display(), e));
+                    let shown = parked.as_ref().filter(|_| part == Part::Unpark).unwrap_or(&src);
+                    fails.push(format!("{}: {}", shown.display(), e));
                     self.progress_result(Some(false));
                 }
             }
+            if part == Part::Unpark {
+                let Some(first) = parked.take() else { continue };
+                if self.tracks[i].path != src {
+                    continue;
+                }
+                // Its new name stayed taken: give the old one back, or one like it.
+                let back = if first.exists() { Self::free_name(&first, &HashSet::new()) } else { Some(first.clone()) };
+                let moved = back.filter(|b| self.logged("rename",&src,Some(b),||file_ops::rename_new(&src,b)).is_ok());
+                match moved {
+                    Some(b) => {
+                        self.follow_file(&src, &b, previous);
+                        if b == first {
+                            undo.retain(|u| u.path != src);
+                        } else {
+                            fails.push(format!("{} → {}", first.display(), b.display()));
+                            undo.push(Item{path:b.clone(),change:Change::Rename(src),id:file_id(&b).ok()});
+                        }
+                        self.tracks[i].path = b;
+                    }
+                    None => fails.push(format!("{} → {}", first.display(), src.display())),
+                }
+            }
         }
-        let n = undo.len();
+        let n = undo.iter().filter(|u| !matches!(&u.change, Change::Rename(p) if file_ops::is_temp(p))).count();
         // A failed move can leave freshly created parents empty.
         dirs.reverse();
         dirs.retain(|d| std::fs::remove_dir(d).is_err());
         dirs.reverse();
-        if n > 0 {
+        if !undo.is_empty() {
             self.record_renames(undo,dirs);
         }
         self.rows_dirty = true;
@@ -1000,6 +1315,7 @@ impl App {
         let vars = text::rename_variables();
         let rules = self.s.case_rules();
         let mut errors = vec![];
+        let undo_key = rand::random();
         for folder in folders {
             let Some(&first) = files.iter().find(|&&i| self.tracks[i].folder() == folder) else { continue };
             let t = &self.tracks[first];
@@ -1008,6 +1324,10 @@ impl App {
                 continue;
             }
             let ctx = MaskContext { track: t, file_number: 1, number_width: 2, remove_disc_leading_zero: self.s.remove_disc_leading_zero };
+            if !text::mask_has_value(mask, &ctx, &vars) {
+                errors.push(trf("{}: files have no tag data", &[&folder.display()]));
+                continue;
+            }
             let st = self.style(case, &rules, spaces);
             let name = text::styled_name(&text::expand_mask(mask, &ctx, &vars), &st).replace('\\', " ");
             let name = text::sanitize_component(&name);
@@ -1024,7 +1344,7 @@ impl App {
             }
             let result=self.logged("rename",&folder,Some(&target),||file_ops::rename_new(&folder,&target));
             match result {
-                Ok(()) => self.retarget_folder(&folder, &target),
+                Ok(()) => self.renamed_folder(&folder, &target, undo_key),
                 Err(e) => errors.push(format!("{}: {}", folder.display(), e)),
             }
         }
@@ -1033,25 +1353,33 @@ impl App {
         errors
     }
 
-    pub fn retarget_folder(&mut self, old: &Path, new: &Path) {
-        self.history.future.clear();
+    /// After a folder got a new name: everything follows it, and it can be undone.
+    /// Folders renamed by one command share `key`.
+    pub fn renamed_folder(&mut self, old: &Path, new: &Path, key: u128) {
+        self.follow_folder(old, new);
+        self.history.record(key, Item { path: new.to_owned(), id: file_id(new).ok(), change: Change::Folder(old.to_owned()) }, vec![]);
+    }
+
+    pub(crate) fn follow_folder(&mut self, old: &Path, new: &Path) {
         self.history.folder(old,new);
         self.rows_dirty = true;
-        for t in self.tracks.iter_mut() {
-            if let Ok(rest) = t.path.strip_prefix(old) {
-                t.path = new.join(rest);
+        let follow = |p: &mut PathBuf| {
+            if let Some(q) = crate::nav::rebase(p, old, new) {
+                *p = q;
             }
-        }
-        if let Ok(rest) = self.folder.strip_prefix(old) {
-            self.folder = new.join(rest);
-            self.address = self.folder.to_string_lossy().to_string();
-            self.s.last_folder = self.address.clone();
-        }
-        self.collapsed = self
-            .collapsed
-            .iter()
-            .map(|c| c.strip_prefix(old).map(|r| new.join(r)).unwrap_or_else(|_| c.clone()))
-            .collect();
+        };
+        self.tracks.iter_mut().for_each(|t| follow(&mut t.path));
+        self.nav.back.iter_mut().chain(&mut self.nav.forward).chain(&mut self.playlist).chain(&mut self.loaded).for_each(follow);
+        follow(&mut self.folder);
+        follow(&mut self.player.path);
+        self.address = self.place().to_string_lossy().to_string();
+        self.s.last_folder = self.folder.to_string_lossy().to_string();
+        self.collapsed = std::mem::take(&mut self.collapsed).into_iter().map(|mut c| { follow(&mut c); c }).collect();
+        self.file_cover.key.clear();
+        self.folder_cover.key.clear();
+        self.refresh_tree();
+        let folder = self.folder.clone();
+        self.expand_tree_to(&folder);
     }
 
     pub fn run_action(&mut self, idx: usize) {
@@ -1167,23 +1495,38 @@ impl App {
 
     pub fn change_extension(&mut self, from: &[&str], to: &str) {
         let files = self.selection_or_focus();
-        let mut n = 0;
+        let mut undo = vec![];
+        let mut fails = vec![];
         for i in files {
             let p = self.tracks[i].path.clone();
             let e = self.tracks[i].ext().to_lowercase();
             if from.contains(&e.as_str()) {
                 let target = p.with_extension(to);
-                let result=self.logged("rename",&p,Some(&target),||file_ops::rename_new(&p,&target));
-                if result.is_ok() {
-                    self.history.future.clear();
-                    self.follow_file(&p, &target, file_id(&target).ok());
-                    self.tracks[i].path = target;
-                    n += 1;
+                let result=self.logged("rename",&p,Some(&target),||if target.exists() {
+                    Err(tr("A file with this name already exists").to_owned())
+                } else {
+                    file_ops::rename_new(&p,&target).map_err(|e|e.to_string())
+                });
+                match result {
+                    Ok(()) => {
+                        let id = file_id(&target).ok();
+                        self.follow_file(&p, &target, id);
+                        undo.push(Item{path:target.clone(),change:Change::Rename(p),id});
+                        self.tracks[i].path = target;
+                    }
+                    Err(e) => fails.push(format!("{}: {e}", target.display())),
                 }
             }
         }
+        let n = undo.len();
+        if n > 0 {
+            self.record_renames(undo,vec![]);
+        }
         self.rows_dirty = true;
         self.status = trf("Extension changed in {} file(s)", &[&n]);
+        if !fails.is_empty() {
+            self.dlg.message = Some(trf("Some files were not renamed:\n{}", &[&fails.join("\n")]));
+        }
     }
 
     pub fn folder_image(&self, folder: &Path) -> Option<PathBuf> {
@@ -1263,7 +1606,14 @@ impl App {
         }));
     }
 
+    /// Save a cover as the folder's image. An image already there goes to the Recycle Bin.
+    pub fn save_folder_cover(&mut self, folder: &Path, ext: &str, data: &[u8]) -> Result<(), String> {
+        let target = folder.join(if ext == "png" { "folder.png" } else { "folder.jpg" });
+        self.logged("cover",&target,None,||file_ops::replace_file(&target, data, |old| trash::delete(old).map_err(|e| e.to_string())))
+    }
+
     pub fn extract_folder_cover(&mut self) {
+        let mut fails = vec![];
         let files = self.selection_or_focus();
         let mut done: HashSet<PathBuf> = HashSet::new();
         for &i in &files {
@@ -1272,11 +1622,14 @@ impl App {
                 continue;
             }
             if let Some((data, ext)) = track::read_cover(&self.tracks[i].path) {
-                let name = if ext == "png" { "folder.png" } else { "folder.jpg" };
-                if self.logged("cover",&folder.join(name),None,||std::fs::write(folder.join(name), data)).is_ok() {
-                    done.insert(folder);
+                match self.save_folder_cover(&folder, &ext, &data) {
+                    Ok(()) => { done.insert(folder); }
+                    Err(e) => fails.push(format!("{}: {e}", folder.display())),
                 }
             }
+        }
+        if !fails.is_empty() {
+            self.dlg.message = Some(fails.join("\n"));
         }
         self.folder_cover.key.clear();
         self.status = trf("Folder cover art saved in {} folder(s)", &[&done.len()]);
@@ -1413,6 +1766,7 @@ impl App {
         self.highlighted = remap(&self.highlighted);
         self.hidden = self.hidden.iter().filter_map(|i| map.get(i).copied()).collect();
         self.focus = self.focus.and_then(|f| map.get(&f).copied());
+        self.anchor = self.anchor.and_then(|f| map.get(&f).copied());
         self.manual_order = self.manual_order.as_ref().map(|o| o.iter().filter_map(|i| map.get(i).copied()).collect());
         self.rows_dirty = true;
     }
@@ -1586,19 +1940,17 @@ impl App {
 }
 
 pub fn expand_quick_mask(mask:&str,t:&Track)->String{
-    let mut out = mask.to_string();
-    let folder_name = t.folder().file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-    for (v, val) in [
-        ("%aa", t.get(Field::AlbumArtist).to_string()),
-        ("%f", folder_name),
-        ("%1", t.get(Field::Artist).to_string()),
-        ("%2", t.get(Field::Album).to_string()),
-        ("%3", t.get(Field::Year).to_string()),
-        ("%4", t.get(Field::Genre).to_string()),
-    ] {
-        out = text::replace_ci(&out, v, &text::sanitize_component(&val));
-    }
-    out
+    text::expand_with(mask, &["%aa", "%f", "%1", "%2", "%3", "%4"], |v| {
+        let folder = t.folder();
+        text::sanitize_component(&match v {
+            "%aa" => t.get(Field::AlbumArtist).into(),
+            "%f" => folder.file_name().unwrap_or_default().to_string_lossy(),
+            "%1" => t.get(Field::Artist).into(),
+            "%2" => t.get(Field::Album).into(),
+            "%3" => t.get(Field::Year).into(),
+            _ => t.get(Field::Genre).into(),
+        })
+    })
 }
 pub fn quick_name(mask: &str, t: &Track, s: &Settings) -> String {
     let mut out=expand_quick_mask(mask,t);
@@ -1613,6 +1965,26 @@ pub fn quick_name(mask: &str, t: &Track, s: &Settings) -> String {
     } else {
         out
     }
+}
+
+/// A mask starting with a drive (`D:\Music\…`) or a network share (`\\nas\music\…`) names a
+/// full path: that root, and the rest of the expanded name. The mask itself decides, because
+/// empty tag values can also leave leading backslashes.
+fn mask_root<'a>(mask: &str, name: &'a str) -> Option<(PathBuf, &'a str)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mask = mask.trim_start().replace('/', "\\");
+    let drive = |s: &str| s.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic()) && s.get(1..3) == Some(":\\");
+    if drive(&mask) && drive(name) {
+        return Some((PathBuf::from(&name[..3]), &name[3..]));
+    }
+    if !mask.starts_with("\\\\") {
+        return None;
+    }
+    let mut parts = name.strip_prefix("\\\\")?.splitn(3, '\\');
+    let (server, share, rest) = (parts.next()?, parts.next()?, parts.next()?);
+    (!server.is_empty() && !share.is_empty()).then(|| (PathBuf::from(format!("\\\\{server}\\{share}\\")), rest))
 }
 
 pub fn paths_equal(a: &Path, b: &Path) -> bool {

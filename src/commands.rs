@@ -43,6 +43,7 @@ impl Menu {
 pub enum Cmd {
     // File
     OpenFolder,
+    Listen,
     Play,
     PlayFolder,
     CopyToFolder,
@@ -66,6 +67,9 @@ pub enum Cmd {
     Journal,
     FitColumns,
     // View
+    Back,
+    Forward,
+    ParentFolder,
     RefreshList,
     RefreshTree,
     ExpandFolders,
@@ -107,6 +111,7 @@ pub enum Cmd {
     ExtToM4a,
     ExtToM4b,
     // Playlist
+    OpenPlaylist,
     SavePlaylistSelected,
     QuickPlaylistSelected,
     SavePlaylistAll,
@@ -148,7 +153,8 @@ pub fn all(classic: bool) -> Vec<CmdInfo> {
     let play_sel = if classic { "Ctrl+S" } else { "Ctrl+P" };
     vec![
         c(OpenFolder, M::File, tr("Open Folder..."), "Ctrl+O"),
-        s(Play, M::File, tr("Play Selected Files"), play_sel),
+        s(Listen, M::File, tr("Listen / Pause"), "Ctrl+Space"),
+        c(Play, M::File, tr("Play Selected Files"), play_sel),
         c(PlayFolder, M::File, tr("Play Folder"), "Ctrl+Alt+P"),
         s(CopyToFolder, M::File, tr("Copy to Folder..."), ""),
         c(MoveToFolder, M::File, tr("Move to Folder..."), ""),
@@ -169,7 +175,10 @@ pub fn all(classic: bool) -> Vec<CmdInfo> {
         c(PasteTagAll, M::Edit, tr("Paste Tag to All Selected Files"), "Ctrl+Alt+V"),
         s(MoveUp, M::Edit, tr("Move File Up"), "Alt+Up"),
         c(MoveDown, M::Edit, tr("Move File Down"), "Alt+Down"),
-        c(ToggleSidePanel, M::View, tr("Show/hide the side panel"), "F8"),
+        s(Back, M::View, tr("Back"), "Alt+Left"),
+        c(Forward, M::View, tr("Forward"), "Alt+Right"),
+        c(ParentFolder, M::View, tr("Parent folder"), "Backspace"),
+        s(ToggleSidePanel, M::View, tr("Show/hide the side panel"), "F8"),
         c(ToggleFolders, M::View, tr("Show/hide folders tree"), "Ctrl+F8"),
         s(ExpandFolders, M::View, tr("Expand All Folders"), ""),
         c(CollapseFolders, M::View, tr("Collapse All Folders"), ""),
@@ -214,7 +223,8 @@ pub fn all(classic: bool) -> Vec<CmdInfo> {
         s(ManageActions, M::Rename, tr("Manage Actions..."), ""),
         s(ExtToM4a, M::Rename, tr("Change Files Extension from .mp4 to .m4a"), ""),
         c(ExtToM4b, M::Rename, tr("Change Files Extension from .mp4/.m4a/.m4p to .m4b"), ""),
-        c(SavePlaylistSelected, M::Playlist, tr("Save Selected Files to Playlist..."), ""),
+        c(OpenPlaylist, M::Playlist, tr("Open Playlist..."), ""),
+        s(SavePlaylistSelected, M::Playlist, tr("Save Selected Files to Playlist..."), ""),
         c(QuickPlaylistSelected, M::Playlist, tr("Quick Save Playlist (Selected Files)"), "Ctrl+Alt+S"),
         c(SavePlaylistAll, M::Playlist, tr("Save All Files to Playlist..."), ""),
         c(QuickPlaylistAll, M::Playlist, tr("Quick Save Playlist (All Files)"), "Ctrl+Alt+Q"),
@@ -233,6 +243,11 @@ pub fn all(classic: bool) -> Vec<CmdInfo> {
     ]
 }
 
+/// The key shown next to a command.
+pub(crate) fn shortcut(cmd: Cmd, classic: bool) -> &'static str {
+    all(classic).into_iter().find(|c| c.cmd == cmd).map(|c| c.shortcut).unwrap_or("")
+}
+
 impl App {
     /// Whether a command can run now (greyed out in menus and the palette otherwise).
     pub fn cmd_enabled(&self, cmd: Cmd) -> bool {
@@ -244,13 +259,16 @@ impl App {
             Undo => self.can_undo(),
             Redo => self.can_redo(),
             PasteTag | PasteTagAll => self.tag_clip.is_some() && has_sel,
-            Play | PlayFolder | CopyToFolder | MoveToFolder | Delete | CopyTag | MoveUp | MoveDown | FormatTrack(_) | AutoFillTrack | AutoFillEpisode
+            Listen | Play | PlayFolder | CopyToFolder | MoveToFolder | Delete | CopyTag | MoveUp | MoveDown | FormatTrack(_) | AutoFillTrack | AutoFillEpisode
             | SwapFields(..) | TrimTrailing | TrimBoth | ArtistTool(_) | SyncWizard | RemoveTags | AddFolderCover | ExtractFolderCover | DeleteFolderCovers
             | ResizeFileCovers | ResizeFolderCovers | EditFileName | RenameFolder | ExtToM4a | ExtToM4b | SavePlaylistSelected | QuickPlaylistSelected
             | AlbumByLengths | FindReplace | LanguageRules | Lrc => has_sel,
             AnalyzeAudio=>has_sel && self.loading.is_none(),
             SelectAll | SelectNone | InvertSelection | Find | SavePlaylistAll | QuickPlaylistAll | ExportImport | ExpandFolders | CollapseFolders
             | SortByCreation => has_files,
+            Back => !self.nav.back.is_empty(),
+            Forward => !self.nav.forward.is_empty(),
+            ParentFolder => self.parent_place().is_some(),
             RefreshList => !self.folder.as_os_str().is_empty(),
             _ => true,
         }
@@ -260,6 +278,7 @@ impl App {
         use Cmd::*;
         match cmd {
             OpenFolder => self.cmd_open_folder(),
+            Listen => self.cmd_listen(),
             Play => self.cmd_play_selected(),
             PlayFolder => {
                 if let Some(f) = self.focused().map(|t| t.folder()) {
@@ -286,6 +305,10 @@ impl App {
             Backups => self.open_safety(true),
             Journal => self.open_safety(false),
             FitColumns => self.fit_columns = true,
+            Back => self.go_back(),
+            Forward => self.go_forward(),
+            ParentFolder => self.go_up(),
+            OpenPlaylist => self.cmd_open_playlist(),
             RefreshList => self.reload(),
             RefreshTree => self.refresh_tree(),
             ExpandFolders => {
@@ -385,7 +408,9 @@ pub fn fold(s: &str) -> String {
     ];
     s.to_lowercase()
         .chars()
-        .map(|ch| GROUPS.iter().find(|(set, _)| set.contains(ch)).map(|(_, b)| *b).unwrap_or(ch))
+        // accents written as separate characters (names from macOS)
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|ch| if ch.is_ascii() { ch } else { GROUPS.iter().find(|(set, _)| set.contains(ch)).map(|(_, b)| *b).unwrap_or(ch) })
         .collect()
 }
 

@@ -44,6 +44,7 @@ impl App {
     pub fn poll_watch(&mut self, ctx: &Context) {
         if !self.s.watch_folder
             || self.folder.as_os_str().is_empty()
+            || self.playlist.is_some()
             || self.screenshot.is_some()
             || self.loading.is_some()
         {

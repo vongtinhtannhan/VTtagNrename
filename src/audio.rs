@@ -96,10 +96,11 @@ pub fn stream(
         }
         match rx.recv_timeout(Duration::from_millis(40)) {
             Ok(samples) => {
-                last = Instant::now();
                 if let Err(e) = process(&samples) {
                     break Err(e);
                 }
+                // The listener may have paused for a long time.
+                last = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => match child.try_wait() {

@@ -49,23 +49,35 @@ fn default_column_width(col: &str) -> f32 {
     }
 }
 
+/// A file time in the computer's time zone.
 pub fn fmt_time(t: Option<std::time::SystemTime>) -> String {
     let Some(t) = t else { return String::new() };
     let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) else { return String::new() };
-    let secs = d.as_secs() as i64;
-    let days = secs.div_euclid(86400);
-    let rem = secs.rem_euclid(86400);
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let dd = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", y, m, dd, rem / 3600, (rem / 60) % 60)
+    chrono::DateTime::from_timestamp(d.as_secs() as i64, 0)
+        .map(|utc| utc.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+/// Right-click menu of a file row: label, key, action.
+pub(crate) fn context_items(classic: bool) -> Vec<(&'static str, &'static str, &'static str)> {
+    use crate::commands::{shortcut, Cmd};
+    let key = |cmd| shortcut(cmd, classic);
+    vec![
+        (tr("Edit File Tag"), key(Cmd::ModeTags), "edit"),
+        (tr("Edit Tag in Selected Files"), "Ctrl+F5", "editall"),
+        (tr("Edit File Name"), key(Cmd::EditFileName), "name"),
+        (tr("Listen / Pause"), key(Cmd::Listen), "listen"),
+        (tr("Play File"), if classic { "Ctrl+P" } else { "" }, "play"),
+        (tr("Play Selected Files"), key(Cmd::Play), "playsel"),
+        (tr("Copy Tag"), key(Cmd::CopyTag), "copy"),
+        (tr("Paste Tag"), key(Cmd::PasteTag), "paste"),
+        (tr("Paste Tag to All Selected Files"), key(Cmd::PasteTagAll), "pasteall"),
+        (tr("Load Folder Album Titles by Track Lengths"), "Ctrl+F9", "webfolder_len"),
+        (tr("Load Folder Album Titles from the Web"), "Ctrl+F10", "webfolder"),
+        (tr("Rename Folder"), key(Cmd::RenameFolder), "renfolder"),
+        (tr("Open Containing Folder"), "", "explorer"),
+        (tr("Delete"), key(Cmd::Delete), "delete"),
+    ]
 }
 
 impl App {
@@ -74,9 +86,11 @@ impl App {
         match col {
             "File name" => {
                 let n = if self.s.hide_extension { t.stem() } else { t.file_name() };
-                if self.s.search_subfolders && self.s.flat_list && t.folder() != self.folder {
-                    let rel = t.folder().strip_prefix(&self.folder).map(|r| r.to_string_lossy().to_string()).unwrap_or_default();
-                    format!("{}\\{}", rel, n)
+                if (self.playlist.is_some() || self.s.search_subfolders && self.s.flat_list) && t.folder() != self.folder {
+                    let dir = t.folder();
+                    // Files of a playlist can be anywhere.
+                    let rel = dir.strip_prefix(&self.folder).unwrap_or(&dir);
+                    format!("{}\\{}", rel.display(), n)
                 } else {
                     n
                 }
@@ -136,14 +150,12 @@ impl App {
                 if !self.s.search_subfolders {
                     ui.add_space(6.0);
                     if ui.button(tr("🔎 Look in subfolders too")).clicked() {
-                        self.s.search_subfolders = true;
-                        self.reload();
+                        self.set_subfolders(true);
                     }
                 }
             }
             ui.add_space(12.0);
-            let big = crate::theme::primary(ui, tr("📂 Open Folder...")).min_size(egui::vec2(220.0, 38.0));
-            if ui.add(big).on_hover_text("Ctrl+O").clicked() {
+            if crate::theme::add_primary_sized(ui, tr("📂 Open Folder..."), egui::vec2(220.0, 38.0)).on_hover_text("Ctrl+O").clicked() {
                 self.cmd_open_folder();
             }
             ui.add_space(4.0);
@@ -278,6 +290,7 @@ impl App {
         let use_checks = self.s.use_checkboxes;
         let rows = &self.rows;
         let mut clicked: Option<(usize, Modifiers)> = None;
+        let mut menu_row: Option<usize> = None;
         let mut double: Option<usize> = None;
         let mut toggle_folder: Option<PathBuf> = None;
         let mut select_folder: Option<PathBuf> = None;
@@ -293,6 +306,8 @@ impl App {
         let dragging_now = self.dragging_col.clone();
         let scroll_row = if self.scroll_to_focus { self.focus.and_then(|f| rows.iter().position(|r| *r == Row::File(f))) } else { None };
         self.scroll_to_focus = false;
+        let restore = if self.loading.is_none() { self.restore_offset.take() } else { None };
+        let mut view: Option<(f32, f32)> = None;
         let mods = ui.input(|i| i.modifiers);
         let dark = ui.visuals().dark_mode;
         let s = &self.s;
@@ -316,7 +331,10 @@ impl App {
             .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
             .sense(egui::Sense::click());
         if let Some(r) = scroll_row {
-            tb = tb.scroll_to_row(r, Some(egui::Align::Center));
+            // Only as far as needed, so moving with the keys doesn't make the list jump.
+            tb = tb.scroll_to_row(r, None);
+        } else if let Some(y) = restore {
+            tb = tb.vertical_scroll_offset(y);
         }
         if use_checks {
             tb = tb.column(egui_extras::Column::exact(24.0));
@@ -330,7 +348,7 @@ impl App {
             };
             tb = tb.column(egui_extras::Column::initial(w).at_least(min_w).clip(true));
         }
-        tb.header(30.0, |mut h| {
+        let out = tb.header(30.0, |mut h| {
             if use_checks {
                 h.col(|ui| {
                     paint_bg(ui, table_clip, Some(pal.surface_alt));
@@ -525,25 +543,16 @@ impl App {
                         } else if (whole || hit) && resp.clicked() {
                             clicked = Some((i, mods));
                         }
-                        if resp.secondary_clicked() && !self.highlighted.contains(&i) {
-                            clicked = Some((i, Modifiers::NONE));
+                        if resp.secondary_clicked() {
+                            // Inside a selection keep it, but the menu works on this row.
+                            if self.highlighted.contains(&i) {
+                                menu_row = Some(i);
+                            } else {
+                                clicked = Some((i, Modifiers::NONE));
+                            }
                         }
                         resp.context_menu(|ui| {
-                            for (label, sc, act) in [
-                                (tr("Edit File Tag"), "F5", "edit"),
-                                (tr("Edit Tag in Selected Files"), "Ctrl+F5", "editall"),
-                                (tr("Edit File Name"), "F6", "name"),
-                                (tr("Play File"), "Ctrl+P", "play"),
-                                (tr("Play Selected Files"), "Ctrl+S", "playsel"),
-                                (tr("Copy Tag"), "Ctrl+Shift+C", "copy"),
-                                (tr("Paste Tag"), "Ctrl+Shift+V", "paste"),
-                                (tr("Paste Tag to All Selected Files"), "Ctrl+Alt+V", "pasteall"),
-                                (tr("Load Folder Album Titles by Track Lengths"), "Ctrl+F9", "webfolder_len"),
-                                (tr("Load Folder Album Titles from the Web"), "Ctrl+F10", "webfolder"),
-                                (tr("Rename Folder"), "F7", "renfolder"),
-                                (tr("Open Containing Folder"), "", "explorer"),
-                                (tr("Delete"), "Del", "delete"),
-                            ] {
+                            for (label, sc, act) in context_items(self.s.classic_shortcuts) {
                                 if ui.add(egui::Button::new(label).shortcut_text(sc)).clicked() {
                                     ctx_action = Some(act);
                                     ui.close();
@@ -554,8 +563,13 @@ impl App {
                 }
             });
         });
+        view = Some((out.state.clamped_offset().y, out.inner_rect.height()));
         });
         });
+        if let Some((offset, height)) = view.filter(|_| self.loading.is_none()) {
+            self.table_offset = offset;
+            self.page_rows = ((height / (27.0 + ui.spacing().item_spacing.y)) as usize).saturating_sub(1).max(1);
+        }
 
         self.preview = preview;
         if !resized_cols.is_empty() && self.screenshot.is_none() {
@@ -625,6 +639,9 @@ impl App {
         if let Some((i, m)) = clicked.filter(|_| check_toggle.is_none()) {
             self.click_row(i, m);
         }
+        if menu_row.is_some() {
+            self.focus = menu_row;
+        }
         if let Some(i) = double {
             if self.s.use_checkboxes {
                 self.highlighted.insert(i);
@@ -670,6 +687,7 @@ impl App {
                 "edit" => self.open_tag_editor(),
                 "editall" => self.open_all_fields(),
                 "name" => self.cmd_edit_name(),
+                "listen" => self.cmd_listen(),
                 "play" => self.cmd_play_focus(),
                 "playsel" => self.cmd_play_selected(),
                 "copy" => self.copy_tag(),

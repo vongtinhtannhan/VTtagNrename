@@ -373,7 +373,7 @@ impl App {
             let display = |p: &std::path::Path| p.strip_prefix(t.folder()).unwrap_or(p).to_string_lossy().into_owned();
             let cell = match &step.target {
                 Err(e) => (step.requested.as_deref().map(display).unwrap_or_default(), Cell::Err, e.clone()),
-                Ok(None) => (tr("(no tag data)").into(), Cell::Err, tr("This file has no tag, so it can't be renamed with this mask.").into()),
+                Ok(None) => (tr("(no tag data)").into(), Cell::Err, tr("The tag data this mask needs is missing, so this file can't be renamed.").into()),
                 Ok(Some(p)) if p == &t.path => (display(p), Cell::Same, tr("The name stays the same.").into()),
                 Ok(Some(p)) if Some(p) != step.requested.as_ref() => (display(p), Cell::Warn, tr("A file with this name already exists; a number will be added: Name (1).").into()),
                 Ok(Some(p)) => (display(p), Cell::Ok, String::new()),

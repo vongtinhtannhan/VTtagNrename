@@ -19,16 +19,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.menu_button(tr("New"), |ui| {
                     if ui.button(tr("Create New Subfolder")).clicked() {
-                        let mut n = 1;
-                        let mut p = self.folder.join(tr("New Folder"));
-                        while p.exists() {
-                            n += 1;
-                            p = self.folder.join(trf("New Folder ({})", &[&n]));
-                        }
-                        if std::fs::create_dir(&p).is_ok() {
-                            self.refresh_tree();
-                            self.status = trf("Created {}", &[&p.display()]);
-                        }
+                        self.create_subfolder();
                         ui.close();
                     }
                 });
@@ -44,8 +35,7 @@ impl App {
             ui.horizontal(|ui| {
                 let sub = self.s.search_subfolders;
                 if crate::theme::add_pill(ui, sub, tr("Subfolders")).on_hover_text(tr("Search subfolders for music files")).clicked() {
-                    self.s.search_subfolders = !sub;
-                    self.reload();
+                    self.set_subfolders(!sub);
                 }
                 let flat = self.s.flat_list;
                 if crate::theme::add_pill(ui, flat, tr("Flat")).on_hover_text(tr("Flat file list (hide the folder structure)")).clicked() {
@@ -59,9 +49,12 @@ impl App {
         ui.add_space(2.0);
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
             let mut open_target: Option<PathBuf> = None;
-            for d in crate::app::drives() {
+            // Kept on by the open folder's row until that row is in view: the first frame may still
+            // use another row height, so one jump can land in the wrong place.
+            let scroll = std::mem::take(&mut self.scroll_tree);
+            for d in self.drive_list() {
                 let label = d.to_string_lossy().to_string();
-                self.tree_node(ui, &d, &label, 0, &mut open_target);
+                self.tree_node(ui, &d, &label, 0, scroll, &mut open_target);
             }
             if let Some(t) = open_target {
                 self.open_folder(t);
@@ -69,7 +62,7 @@ impl App {
         });
     }
 
-    fn tree_node(&mut self, ui: &mut Ui, p: &PathBuf, label: &str, depth: usize, open_target: &mut Option<PathBuf>) {
+    fn tree_node(&mut self, ui: &mut Ui, p: &PathBuf, label: &str, depth: usize, scroll: bool, open_target: &mut Option<PathBuf>) {
         let is_open = self.tree_open.contains(p);
         let selected = *p == self.folder;
         let pal = crate::theme::pal(ui);
@@ -89,6 +82,10 @@ impl App {
                 RichText::new(format!("📁 {label}"))
             };
             let r = ui.selectable_label(selected, text);
+            if selected && scroll && !ui.clip_rect().y_range().contains(r.rect.center().y) {
+                self.scroll_tree = true;
+                r.scroll_to_me_animation(Some(egui::Align::Center), egui::style::ScrollAnimation::none());
+            }
             if r.clicked() {
                 *open_target = Some(p.clone());
             }
@@ -124,7 +121,7 @@ impl App {
         if is_open {
             for c in self.children_of(p) {
                 let name = c.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                self.tree_node(ui, &c, &name, depth + 1, open_target);
+                self.tree_node(ui, &c, &name, depth + 1, scroll, open_target);
             }
         }
     }
@@ -301,9 +298,7 @@ impl App {
                 }
                 if ui.small_button(tr("Set as Folder Cover")).on_hover_text(tr("Set tag image as a folder cover art")).clicked() {
                     if let Some((d, ext)) = crate::track::read_cover(&t.path) {
-                        let name = if ext == "png" { "folder.png" } else { "folder.jpg" };
-                        let dst=t.folder().join(name);
-                        if let Err(e)=self.logged("cover",&t.path,Some(&dst),||std::fs::write(&dst,d)){self.dlg.message=Some(e.to_string());}
+                        if let Err(e) = self.save_folder_cover(&t.folder(), &ext, &d) { self.dlg.message = Some(e); }
                         self.folder_cover.key.clear();
                     }
                 }

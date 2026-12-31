@@ -287,7 +287,7 @@ impl App {
         if !d.busy.is_empty() {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::ui_loading::wave(ui, egui::vec2(48.0, 18.0), None);
                 ui.label(&d.busy);
             });
         }

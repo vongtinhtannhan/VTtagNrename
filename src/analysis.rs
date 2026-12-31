@@ -541,7 +541,7 @@ impl App {
  for r in &mut d.rows{
  let t=&self.tracks[r.i];let tempo=r.stats.tempo;
  ui.add_sized([215.,22.],egui::Label::new(t.file_name()).truncate()).on_hover_text(r.path.display().to_string());
- if ui.button("▶").on_hover_text(tr("Listen")).clicked(){self.play_path(&r.path);}
+ if ui.button("▶").on_hover_text(tr("Listen")).clicked(){self.listen(&r.path);}
  ui.horizontal(|ui|{
  ui.checkbox(&mut r.use_bpm,"");
  if ui.small_button("½").clicked()&&r.bpm>0{r.bpm=r.bpm.div_ceil(2);r.use_bpm=true}
@@ -565,7 +565,7 @@ impl App {
  }
  ui.horizontal(|ui|{
  let enabled=d.rows.iter().any(|r|r.use_gain||(r.use_bpm&&r.bpm>0))||d.album_on;
- review=ui.add_enabled(enabled,theme::primary(ui,tr("Review changes"))).clicked();
+ review=theme::add_primary_enabled(ui, enabled, tr("Review changes")).clicked();
  close=ui.button(tr("Close")).clicked();
  });
  });

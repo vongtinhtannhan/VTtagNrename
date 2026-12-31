@@ -8,10 +8,20 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use crate::i18n::{tr, trf};
 
+/// Draw a side panel's contents without letting them widen it: a panel takes the width of what is
+/// in it, so a row a few points too wide would push the edge further on every frame.
+fn keep_width(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let rect = ui.available_rect_before_wrap();
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    add(&mut inner);
+    ui.allocate_rect(rect, egui::Sense::hover());
+}
+
 impl App {
     pub fn any_dialog(&self) -> bool {
         let d = &self.dlg;
         self.analysis.is_some() || d.lrc.is_some() || self.action_plan.is_some() || self.review.is_some() || self.library.is_some() || self.safety.dialog.is_some() || d.message.is_some()
+            || d.closing
             || d.palette.is_some()
             || d.confirm.is_some()
             || d.mask_editor.is_some()
@@ -35,7 +45,7 @@ impl App {
         self.analysis.is_some() || d.lrc.is_some() || self.action_plan.is_some() || self.review.is_some() || self.library.is_some() || self.safety.dialog.is_some() || self.any_dialog() && (d.find.is_none() || {
             // Find is open: block only if another dialog is open too.
             let mut n = 0;
-            for open in [d.message.is_some(), d.palette.is_some(), d.confirm.is_some(),
+            for open in [d.message.is_some(), d.closing, d.palette.is_some(), d.confirm.is_some(),
                 d.mask_editor.is_some(), d.rename_folder.is_some(), d.edit_name.is_some(), d.sync.is_some(),
                 d.export.is_some(), d.options.is_some(), d.actions.is_some(), d.paste.is_some(), d.copy_field.is_some(), d.resize.is_some(),
                 d.genres.is_some()] {
@@ -51,6 +61,16 @@ impl App {
             d = d.set_directory(&self.folder);
         }
         if let Some(p) = d.pick_folder() {
+            self.open_folder(p);
+        }
+    }
+
+    pub fn cmd_open_playlist(&mut self) {
+        let mut d = rfd::FileDialog::new().add_filter("M3U", &["m3u", "m3u8"]);
+        if self.folder.is_dir() {
+            d = d.set_directory(&self.folder);
+        }
+        if let Some(p) = d.pick_file() {
             self.open_folder(p);
         }
     }
@@ -170,8 +190,20 @@ impl App {
         if k(none, Key::F1) {
             self.dlg.shortcuts = true;
         }
+        // An open menu or drop-down list takes Esc first.
+        if (dialog || self.dlg.shortcuts || self.dlg.about) && !egui::Popup::is_any_open(ctx) && k(none, Key::Escape) {
+            self.escape();
+            return;
+        }
         if dialog {
             return;
+        }
+        let side = |b| ctx.input(|i| i.pointer.button_pressed(b));
+        if side(egui::PointerButton::Extra1) || k(none, Key::BrowserBack) {
+            self.go_back();
+        }
+        if side(egui::PointerButton::Extra2) {
+            self.go_forward();
         }
         if k(ctrl, Key::F4) {
             self.open_all_fields();
@@ -301,6 +333,18 @@ impl App {
         if k(ctrl, Key::Y) {
             self.queue_history(true);
         }
+        if k(alt, Key::ArrowLeft) {
+            self.go_back();
+        }
+        if k(alt, Key::ArrowRight) {
+            self.go_forward();
+        }
+        if k(ctrl, Key::Space) {
+            self.cmd_listen();
+        }
+        if k(none, Key::Backspace) {
+            self.go_up();
+        }
         if k(alt, Key::ArrowUp) {
             self.move_file(true);
         }
@@ -319,17 +363,20 @@ impl App {
         if k(none, Key::Enter) {
             self.open_tag_editor();
         }
-        if k(none, Key::ArrowUp) {
-            self.move_focus(-1);
-        }
-        if k(none, Key::ArrowDown) {
-            if self.focus.is_none() {
-                if let Some(&f) = self.display_files().first() {
-                    self.focus = Some(f);
-                    self.highlighted = BTreeSet::from([f]);
-                }
-            } else {
-                self.move_focus(1);
+        use crate::nav::Step;
+        for (key, step) in [
+            (Key::ArrowUp, Step::Rows(-1)),
+            (Key::ArrowDown, Step::Rows(1)),
+            (Key::PageUp, Step::Pages(-1)),
+            (Key::PageDown, Step::Pages(1)),
+            (Key::Home, Step::First),
+            (Key::End, Step::Last),
+        ] {
+            // Shift first: a key without modifiers also matches with Shift held.
+            if k(shift, key) {
+                self.move_row(step, true);
+            } else if k(none, key) {
+                self.move_row(step, false);
             }
         }
         if self.s.use_checkboxes {
@@ -351,7 +398,7 @@ impl App {
 
     pub fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        self.poll_loading(); self.poll_watch(&ctx);
+        self.poll_loading(); self.poll_watch(&ctx); self.poll_player(&ctx);
         if self.loading.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
@@ -378,6 +425,9 @@ impl App {
             egui::MenuBar::new().ui(ui, |ui| self.menus(ui, &ctx));
         });
         egui::Panel::bottom("status").exact_size(24.0).show(ui, |ui| self.status_bar(ui));
+        if let Some(now) = self.player.now() {
+            egui::Panel::bottom("player").exact_size(38.0).show(ui, |ui| self.player_bar(ui, &now));
+        }
         // Side panel sits right below the menu bar so the inspector/mode tools get full height,
         // while the toolbars span the remaining width above the folder tree and file list.
         if self.s.show_inspector {
@@ -395,7 +445,7 @@ impl App {
                 if block {
                     ui.disable();
                 }
-                self.side_panel(ui, &ctx)
+                keep_width(ui, |ui| self.side_panel(ui, &ctx))
             });
         }
         egui::Panel::top("toolbars").show(ui, |ui| {
@@ -409,18 +459,32 @@ impl App {
                 if block {
                     ui.disable();
                 }
-                self.folders_panel(ui)
+                keep_width(ui, |ui| self.folders_panel(ui))
             });
         }
         let loading = self.loading.is_some();
         egui::CentralPanel::default().show(ui, |ui| {
             // The list area (between the side panels), for centring the loading card.
-            self.central_rect = Some(ui.max_rect());
+            // Panels learn their size by being drawn once. Draw again before showing anything when
+            // the list ends up somewhere else, so the window never visibly jumps.
+            if self.central_rect.replace(ui.max_rect()) != Some(ui.max_rect()) {
+                ui.ctx().request_discard("panels moved");
+            }
             if block || loading {
                 ui.disable();
             }
             self.file_list(ui)
         });
+        // Grids learn their column widths by being drawn once, as panels do.
+        let shown = (self.s.mode, self.insp.tab, self.insp.files.clone());
+        if self.laid_out.as_ref() != Some(&shown) {
+            self.laid_out = Some(shown);
+            self.settle = 2;
+        }
+        if self.settle > 0 {
+            self.settle -= 1;
+            ctx.request_discard("other contents in the side panel");
+        }
         self.loading_overlay(&ctx);
         self.toast_overlay(&ctx);
         if self.action_plan.is_some(){self.action_window(&ctx);}else if self.review.is_some(){self.review_window(&ctx);}else{self.library_window(&ctx);}
@@ -441,7 +505,7 @@ impl App {
             return;
         }
         if let Some(p) = dropped.first() {
-            if p.is_dir() {
+            if p.is_dir() || crate::playlist::is_playlist(p) {
                 self.open_folder(p.clone());
             } else if let Some(parent) = p.parent() {
                 self.open_folder(parent.to_path_buf());

@@ -33,6 +33,18 @@ pub fn equivalent(f: Field, actual: &str, wanted: &str) -> bool {
     numbers(actual).is_some_and(|a| Some(a) == numbers(wanted))
 }
 
+/// Whether a typed value is in the file, if perhaps in another spelling ("17" as a genre number).
+pub fn kept(f: Field, actual: &str, wanted: &str) -> bool {
+    let nothing = |v: &str| v.split('/').all(|n| n.trim().is_empty() || n.trim().parse::<u32>() == Ok(0));
+    if nothing(wanted) || nothing(actual) {
+        return nothing(wanted) && nothing(actual);
+    }
+    match f {
+        Field::SeasonNr | Field::EpisodeNr | Field::VideoKind => actual.trim().parse::<u32>().ok() == wanted.trim().parse().ok(),
+        _ => !actual.contains('?') || wanted.contains('?'),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Version(pub FileId, u64, SystemTime);
 pub fn version(p: &Path) -> Option<Version> {
@@ -311,8 +323,7 @@ impl Plan {
         let n = self.rows.iter().filter(|r| self.selected(app, r)).count();
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            let clicked = ui
-                .add_enabled(n > 0, theme::primary(ui, trf("Apply to {} files", &[&n])))
+            let clicked = theme::add_primary_enabled(ui, n > 0, trf("Apply to {} files", &[&n]))
                 .clicked();
             *cancel = ui.button(tr("Cancel")).clicked();
             if !self.filter.is_empty() {

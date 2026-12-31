@@ -678,6 +678,10 @@ impl Library {
         }
         start
     }
+    /// Leave the "confirm move" page. False when it isn't shown.
+    pub fn back(&mut self) -> bool {
+        self.destination.take().is_some()
+    }
     fn draw(&mut self, app: &mut App, ui: &mut Ui) -> Option<Action> {
         if let Some(dir) = self.destination.clone() {
             ui.heading(tr("Confirm move"));
@@ -828,8 +832,8 @@ impl Library {
                                 ));
                             }
                             ui.horizontal_wrapped(|ui| {
-                                if ui.small_button(tr("Play")).clicked() {
-                                    app.play_path(&t.path);
+                                if ui.small_button("▶").on_hover_text(tr("Listen")).clicked() {
+                                    app.listen(&t.path);
                                 }
                                 if g.issue.duplicate() {
                                     if ui.radio(self.keep == Some(i), tr("Keep")).clicked() {
@@ -869,22 +873,14 @@ impl Library {
             if let Issue::Missing(f) = g.issue {
                 ui.label(tr_any(f.label()));
                 ui.text_edit_singleline(&mut self.replacement);
-                if ui
-                    .add_enabled(
-                        !self.replacement.trim().is_empty(),
-                        theme::primary(ui, tr("Review changes")),
-                    )
+                if theme::add_primary_enabled(ui, !self.replacement.trim().is_empty(), tr("Review changes"))
                     .clicked()
                 {
                     result = Some(Action::Fix(f));
                 }
             }
             if g.issue.duplicate() {
-                if ui
-                    .add_enabled(
-                        self.keep.is_some() && !self.moving.is_empty(),
-                        theme::primary(ui, tr("Move selected copies")),
-                    )
+                if theme::add_primary_enabled(ui, self.keep.is_some() && !self.moving.is_empty(), tr("Move selected copies"))
                     .clicked()
                 {
                     self.destination = rfd::FileDialog::new().pick_folder();

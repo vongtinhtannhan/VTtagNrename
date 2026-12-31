@@ -189,6 +189,12 @@ pub struct Plan {
     tags: Vec<usize>,
     names: Vec<usize>,
 }
+fn leaving(rows: &[Row]) -> HashSet<String> {
+    rows.iter()
+        .filter(|r| r.source != r.dest)
+        .map(|r| r.source.to_string_lossy().to_lowercase())
+        .collect()
+}
 fn check_name(s: &str) -> Result<String, String> {
     let name = text::sanitize_component(s);
     if name.is_empty() || name == "." || name == ".." || name.encode_utf16().count() > 255 {
@@ -196,9 +202,15 @@ fn check_name(s: &str) -> Result<String, String> {
     }
     Ok(name)
 }
-fn reserve(src: &PathBuf, dest: &PathBuf, seen: &mut HashSet<String>) -> Result<(), String> {
-    if !seen.insert(dest.to_string_lossy().to_lowercase())
-        || (dest.exists() && !paths_equal(src, dest))
+/// `leaving`: files that get another name in the same command, so their names become free.
+fn reserve(
+    src: &PathBuf,
+    dest: &PathBuf,
+    seen: &mut HashSet<String>,
+    leaving: &HashSet<String>,
+) -> Result<(), String> {
+    let key = dest.to_string_lossy().to_lowercase();
+    if (dest.exists() && !paths_equal(src, dest) && !leaving.contains(&key)) || !seen.insert(key)
     {
         return Err(format!(
             "{} · {}",
@@ -264,9 +276,6 @@ impl App {
             let mut t = orig.clone();
             let mut values = Values::new();
             let expand = |mask: &str, t: &track::Track, folder: bool| -> Result<String, String> {
-                if !text::has_needed_data(mask, t) {
-                    return Err(trf("{}: files have no tag data", &[&orig.file_name()]));
-                }
                 let ctx = MaskContext {
                     track: t,
                     file_number: if folder { 1 } else { n + 1 },
@@ -277,6 +286,9 @@ impl App {
                     },
                     remove_disc_leading_zero: self.s.remove_disc_leading_zero,
                 };
+                if !text::has_needed_data(mask, t) || !text::mask_has_value(mask, &ctx, &vars) {
+                    return Err(trf("{}: files have no tag data", &[&orig.file_name()]));
+                }
                 let style = self.style(
                     (!folder && self.s.rename_case).then_some(self.s.rename_case_mode),
                     &case,
@@ -337,12 +349,10 @@ impl App {
             if folder_mask && !plan.folders.contains_key(&orig.folder()) {
                 let src = orig.folder();
                 let dest = src.with_file_name(expand(&a.folder_mask, &t, true)?);
-                reserve(&src, &dest, &mut dirs)
+                reserve(&src, &dest, &mut dirs, &HashSet::new())
                     .map_err(|e| trf("Step {} · {}", &[&(steps.len() + 1), &e]))?;
                 plan.folders.insert(src, dest);
             }
-            reserve(&orig.path, &t.path, &mut seen)
-                .map_err(|e| trf("Step {} · {}", &[&format!("{:?}", plan.names), &e]))?;
             if self.s.long_name_warning && t.path.to_string_lossy().encode_utf16().count() > 259 {
                 return Err(tr("the new name is longer than 259 characters").into());
             }
@@ -353,6 +363,11 @@ impl App {
                 values,
                 dest: t.path,
             });
+        }
+        let leaving = leaving(&plan.rows);
+        for r in &plan.rows {
+            reserve(&r.source, &r.dest, &mut seen, &leaving)
+                .map_err(|e| trf("Step {} · {}", &[&format!("{:?}", plan.names), &e]))?;
         }
         plan.folders.retain(|a, b| a != b);
         Ok(plan)
@@ -379,10 +394,11 @@ impl App {
         let mut targets = HashSet::new();
         let stale = || tr("File changed since review. Compare again.").to_string();
         for (src, dest) in &p.folders {
-            reserve(src, dest, &mut targets)?;
+            reserve(src, dest, &mut targets, &HashSet::new())?;
         }
+        let leaving = leaving(&p.rows);
         for r in &p.rows {
-            reserve(&r.source, &r.dest, &mut targets)?;
+            reserve(&r.source, &r.dest, &mut targets, &leaving)?;
             if r.v.is_none()
                 || self.tracks.get(r.i).is_none_or(|t| t.path != r.source)
                 || version(&r.source) != r.v
@@ -434,6 +450,7 @@ impl App {
             }
         }
         done.extend_from_slice(&p.names);
+        let undo_key = rand::random();
         for (src, dest) in p.folders.into_iter().rev() {
             if self.progress_cancelled() {
                 return Err(tr("Cancelled").into());
@@ -442,7 +459,7 @@ impl App {
                 crate::file_ops::rename_new(&src, &dest)
             })
             .map_err(|e| failure(&p.steps[done.len()..], &done, e.to_string()))?;
-            self.retarget_folder(&src, &dest);
+            self.renamed_folder(&src, &dest, undo_key);
             self.refresh_tree();
         }
         self.status = trf("Completed steps: {}", &[&format!("{:?}", p.steps)]);
@@ -504,8 +521,7 @@ impl App {
                         }
                     });
                 ui.horizontal(|ui| {
-                    apply = ui
-                        .add_enabled(!p.steps.is_empty(), theme::primary(ui, tr("Apply")))
+                    apply = theme::add_primary_enabled(ui, !p.steps.is_empty(), tr("Apply"))
                         .clicked();
                     cancel = ui.button(tr("Cancel")).clicked();
                 });

@@ -1,9 +1,11 @@
 //! Every tag field the app knows, with its label, its rename/parse variable
 //! and which editor tab it lives on.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Title,
     Artist,
@@ -58,7 +60,24 @@ pub enum Field {
     SortComposer,
     SortShow,
     Lyrics,
+    /// A field with a name of its own (TXXX, a free Vorbis key…); see `Field::custom`. Not in `ALL`.
+    Custom(&'static str),
 }
+
+/// Saved by name. A map key in JSON has to be text, also for custom fields.
+impl Serialize for Field {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.key_name())
+    }
+}
+impl<'de> Deserialize<'de> for Field {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Field, D::Error> {
+        let name = String::deserialize(d)?;
+        Field::from_key_name(&name).ok_or_else(|| serde::de::Error::custom(format!("unknown field {name}")))
+    }
+}
+
+const CUSTOM: &str = "custom:";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -67,6 +86,7 @@ pub enum Tab {
     More,
     Sorting,
     Lyrics,
+    Custom,
 }
 
 pub const ALL: &[Field] = &[
@@ -185,6 +205,7 @@ impl Field {
             SortComposer => "Sort Composer",
             SortShow => "Sort Show",
             Lyrics => "Lyrics",
+            Custom(name) => name,
         }
     }
 
@@ -232,6 +253,7 @@ impl Field {
                 Tab::Sorting
             }
             Lyrics => Tab::Lyrics,
+            Custom(_) => Tab::Custom,
         }
     }
 
@@ -252,10 +274,27 @@ impl Field {
     }
 
     pub fn key_name(self) -> String {
-        format!("{:?}", self)
+        match self {
+            Field::Custom(name) => format!("{CUSTOM}{name}"),
+            _ => format!("{self:?}"),
+        }
+    }
+
+    /// The custom field with this name. Capitals don't matter: "Barcode" and "BARCODE" are one field.
+    pub fn custom(name: &str) -> Field {
+        static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+        let mut names = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        Field::Custom(names.entry(name.to_lowercase()).or_insert_with(|| Box::leak(name.to_owned().into_boxed_str())))
+    }
+
+    pub fn is_custom(self) -> bool {
+        matches!(self, Field::Custom(_))
     }
 
     pub fn from_key_name(s: &str) -> Option<Field> {
+        if let Some(name) = s.strip_prefix(CUSTOM).filter(|n| !n.is_empty()) {
+            return Some(Field::custom(name));
+        }
         ALL.iter().copied().find(|f| f.key_name().eq_ignore_ascii_case(s) || f.label().eq_ignore_ascii_case(s))
     }
 }

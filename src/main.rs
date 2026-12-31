@@ -2,6 +2,7 @@
 //! Tag & Rename rebuild: a music tag editor and file organizer.
 
 mod app;
+mod asf;
 mod history;
 mod review;
 mod automation;
@@ -12,11 +13,13 @@ mod analysis;
 mod lrc;
 mod watch;
 mod library;
+mod nav;
 mod safety;
 mod ui_safety;
 #[cfg(test)]
 mod regression;
 mod commands;
+mod custom;
 mod dialogs;
 mod dlg_misc;
 mod dlg_rename;
@@ -27,6 +30,7 @@ mod file_ops;
 mod i18n;
 mod i18n_vi;
 mod options_ui;
+mod player;
 mod playlist;
 mod settings;
 mod text;
@@ -51,6 +55,9 @@ struct Shell {
     worker: Option<std::thread::JoinHandle<app::App>>,
     progress: Arc<Mutex<app::FileProgress>>,
     started: std::time::Instant,
+    /// The last whole frame, shown behind the progress card.
+    frozen: Vec<egui::epaint::ClippedShape>,
+    sample: Option<app::FileProgress>,
     applied_font: f32,
     applied_theme: String,
 }
@@ -113,6 +120,7 @@ impl eframe::App for Shell {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 }
                 let progress = self.progress.lock().unwrap().clone();
+                ui_loading::show_snapshot(&ctx, &self.frozen);
                 ui_loading::file_progress_popup(&ctx, &progress, self.started.elapsed());
                 ctx.request_repaint_after(std::time::Duration::from_millis(40));
                 return;
@@ -130,8 +138,24 @@ impl eframe::App for Shell {
             ctx.set_theme(theme::preference(&want));
             self.applied_theme = want;
         }
+        if app.screenshot.is_none() && ctx.input(|i| i.viewport().close_requested()) && !app.allow_close() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        // `--mode custom` with a folder: show the fields of its first file.
+        if app.screenshot.is_some() && app.insp.tab == 6 && app.loading.is_none() && app.highlighted.is_empty() && !app.tracks.is_empty() {
+            app.highlighted.insert(0);
+        }
         app.draw(ui);
+        if app.file_job.is_none() {
+            self.frozen = ui_loading::snapshot(&ctx);
+        }
+        if let Some(p) = &self.sample {
+            ui_loading::file_progress_popup(&ctx, p, std::time::Duration::from_secs(3));
+        }
         app.frame_no += 1;
+        if app.close_ready() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(job) = app.file_job.take() {
             let mut state = self.app.take().unwrap();
             self.progress = Default::default();
@@ -179,6 +203,11 @@ impl eframe::App for Shell {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
+    }
+
+    /// Panels can leave a one-pixel gap between them; it must not show as a black line.
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 
     fn on_exit(&mut self) {
@@ -230,7 +259,7 @@ fn main() -> eframe::Result {
             continue;
         }
         let p = PathBuf::from(&args[i]);
-        if p.is_dir() {
+        if p.is_dir() || (p.is_file() && playlist::is_playlist(&p)) {
             start = Some(p);
         } else if p.is_file() {
             start = p.parent().map(|x| x.to_path_buf());
@@ -284,6 +313,13 @@ fn main() -> eframe::Result {
                 };
                 app.set_mode(m);
             }
+            if app.screenshot.is_some() && mode.as_deref()==Some("loading") {app.loading_sample();}
+            let sample = (app.screenshot.is_some() && mode.as_deref()==Some("saving")).then(ui_loading::saving_sample);
+            if app.screenshot.is_some() && mode.as_deref()==Some("custom") {app.insp.tab=6;}
+            if app.screenshot.is_some() && mode.as_deref()==Some("listen") {
+                let first=std::fs::read_dir(&app.folder).ok().and_then(|d|d.flatten().map(|e|e.path()).find(|p|track::is_music_file(p)));
+                if let Some(p)=first {app.listen(&p);}
+            }
             if app.screenshot.is_some() && mode.as_deref()==Some("backup-options") {app.open_options(9);}
             if app.screenshot.is_some() && matches!(mode.as_deref(),Some("journal"|"backups")) {app.open_safety(mode.as_deref()==Some("backups"));}
             if app.screenshot.is_some() && app.folder==PathBuf::from(r"C:\Music\Examples") {
@@ -295,10 +331,18 @@ fn main() -> eframe::Result {
             if let Some(t) = theme_arg {
                 app.s.set_theme(&t);
             }
-            Ok(Box::new(Shell { app: Some(app), worker: None, progress: Default::default(), started: std::time::Instant::now(), applied_font: 0.0, applied_theme: String::new() }))
+            theme::install(&cc.egui_ctx, &app.s);
+            let (applied_font, applied_theme) = (app.s.font_size, app.s.theme_name().to_string());
+            Ok(Box::new(Shell { app: Some(app), worker: None, progress: Default::default(), started: std::time::Instant::now(), frozen: vec![], sample, applied_font, applied_theme }))
         }),
     )
 }
 
 #[cfg(test)]
 mod audit6;
+#[cfg(test)]
+mod audit7;
+#[cfg(test)]
+mod audit8;
+#[cfg(test)]
+mod audit9;

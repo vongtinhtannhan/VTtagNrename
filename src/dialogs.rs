@@ -30,6 +30,8 @@ pub struct Dialogs {
     pub palette: Option<crate::commands::Palette>,
     pub shortcuts: bool,
     pub about: bool,
+    /// Asking what to do with unsaved tag edits before the window closes.
+    pub closing: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -38,6 +40,8 @@ pub enum Confirm {
     DeleteFiles,
     RemoveTags,
     RemoveCovers,
+    /// Close the window under the question without saving what was typed there.
+    DiscardDialog,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -359,8 +363,8 @@ pub fn field_editor(ui: &mut Ui, f: Field, value: &mut String, genres: &[String]
     ui.add(egui::TextEdit::singleline(value).desired_width(width))
 }
 
-pub fn tab_names() -> [&'static str; 6] {
-    [tr("General"), tr("Additional"), tr("More Additional"), tr("Sorting"), tr("Lyrics"), tr("Art")]
+pub fn tab_names() -> [&'static str; 7] {
+    [tr("General"), tr("Additional"), tr("More Additional"), tr("Sorting"), tr("Lyrics"), tr("Art"), tr("Custom fields")]
 }
 
 pub fn tab_fields(tab: u8, s: &Settings) -> Vec<Field> {
@@ -430,11 +434,16 @@ pub fn shortcuts(classic: bool) -> Vec<(&'static str, &'static str)> {
         ("Ctrl+Alt+Q", tr("Quick save all files into playlist")),
         ("Ctrl+Alt+P", tr("Play the folder of the current file")),
         ("Ctrl+Alt+O", tr("Program options")),
-        ("Alt+0, 2..6", tr("Mode: All, ID3v2, Wma, Ogg/Flac, Mp4/M4a, APEv2")),
+        ("Alt+0, 2..6", tr("Tag type: All, ID3v2, Wma, Ogg/Flac, Mp4/M4a, APEv2")),
         ("Alt+Up / Alt+Down", tr("Move file up / down")),
         ("Space", tr("Check current file (check boxes mode)")),
         ("Insert", tr("Check file and go to the next one")),
-        ("Up / Down", tr("Move in the file list")),
+        ("↑ ↓ PgUp PgDn Home End", tr("Move in the file list")),
+        ("Shift+↑ ↓ PgUp PgDn Home End", tr("Select a range of files")),
+        ("Alt+← / Alt+→", tr("Back / forward to the folders you opened")),
+        ("Backspace", tr("Parent folder")),
+        ("Ctrl+Space", tr("Listen / pause inside the app")),
+        ("Esc", tr("Close the top window, or clear the filter")),
     ];
     if classic {
         v.insert(2, ("Ctrl+P", tr("Play current file")));

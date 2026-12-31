@@ -102,6 +102,11 @@ pub fn keep_case_words(s: &str, words: &[String]) -> String {
     out
 }
 
+/// A character Windows does not allow in a file or folder name.
+pub fn illegal_char(name: &str) -> Option<char> {
+    name.chars().find(|&c| cfg!(windows) && (matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*' | '/') || (c as u32) < 32))
+}
+
 /// Case-insensitive word replacements, used while renaming.
 pub fn replace_words(s: &str, pairs: &[(String, String)]) -> String {
     let mut out = s.to_string();
@@ -231,6 +236,23 @@ pub fn var_value(var: &str, ctx: &MaskContext) -> String {
 
 /// Expand a mask such as `%1 - %2` for one file. Values are made safe for file names.
 pub fn expand_mask(mask: &str, ctx: &MaskContext, vars: &[&str]) -> String {
+    expand_with(mask, vars, |v| sanitize_component(&var_value(v, ctx)))
+}
+
+/// False when the mask has variables but all of them are empty for this file:
+/// the name would be only the separators, such as `-`.
+pub fn mask_has_value(mask: &str, ctx: &MaskContext, vars: &[&str]) -> bool {
+    let (mut any, mut filled) = (false, false);
+    expand_with(mask, vars, |v| {
+        any = true;
+        filled |= !sanitize_component(&var_value(v, ctx)).is_empty();
+        String::new()
+    });
+    filled || !any
+}
+
+/// Replace each variable of the mask once (values that look like variables stay as they are).
+pub fn expand_with(mask: &str, vars: &[&str], mut value: impl FnMut(&str) -> String) -> String {
     let mut out = String::new();
     let mut i = 0;
     let b = mask.as_bytes();
@@ -239,7 +261,7 @@ pub fn expand_mask(mask: &str, ctx: &MaskContext, vars: &[&str]) -> String {
             for v in vars {
                 // `get` (not slicing): a multi-byte character right after `%` must not panic.
                 if mask.get(i..i + v.len()).map(|x| x.eq_ignore_ascii_case(v)).unwrap_or(false) {
-                    out.push_str(&sanitize_component(&var_value(v, ctx)));
+                    out.push_str(&value(v));
                     i += v.len();
                     continue 'outer;
                 }

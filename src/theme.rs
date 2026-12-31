@@ -7,20 +7,24 @@
 //! - The accent is for "what to do next": the main button of a panel, the current mode,
 //!   the selection count. Red (`danger`) only for actions that delete or can't be undone.
 
-use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Shadow, Stroke, Theme, Ui, Visuals};
+use eframe::egui::{self, Color32, CornerRadius, Rect, RichText, Shadow, Shape, Stroke, Theme, Ui, Visuals};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pal {
     /// Fill of main buttons and the current mode.
     pub accent: Color32,
+    /// Where the gradient of a main button ends; `on_accent` is readable on it too.
+    pub accent_end: Color32,
     /// Text on `accent` / `danger` fills.
     pub on_accent: Color32,
     /// Accent used as a text colour on the normal background.
     pub accent_fg: Color32,
     /// Light accent background (selected rows, badges).
     pub accent_soft: Color32,
-    /// Luminous secondary highlight (active indicators, specular accents).
+    /// Mint highlight (active indicators, finished progress). Not for text.
     pub accent_glow: Color32,
+    /// Warm counterpoint, for one thing at a time: the playhead of the progress wave. Not for text.
+    pub spark: Color32,
     pub ok: Color32,
     pub warn: Color32,
     pub err: Color32,
@@ -37,40 +41,45 @@ pub struct Pal {
     pub muted: Color32,
 }
 
+/// The colours of the app icon: navy and blue, the mint of its sound wave, the orange of its pencil.
 pub fn palette(dark: bool) -> Pal {
     if dark {
         Pal {
-            accent: Color32::from_rgb(0x43, 0x55, 0xF5),
-            on_accent: Color32::WHITE,
-            accent_fg: Color32::from_rgb(0x93, 0xA8, 0xFF),
-            accent_soft: Color32::from_rgb(0x1E, 0x2B, 0x5C),
-            accent_glow: Color32::from_rgb(0x38, 0xBD, 0xF8),
-            ok: Color32::from_rgb(0x34, 0xD3, 0x99),
-            warn: Color32::from_rgb(0xFB, 0xBF, 0x24),
-            err: Color32::from_rgb(0xFB, 0x71, 0x85),
-            danger: Color32::from_rgb(0xE1, 0x1D, 0x48),
-            warn_soft: Color32::from_rgb(0x3A, 0x2D, 0x14),
-            border: Color32::from_rgb(0x32, 0x3C, 0x54),
-            surface: Color32::from_rgb(0x17, 0x1C, 0x28),
-            surface_alt: Color32::from_rgb(0x1F, 0x26, 0x36),
-            muted: Color32::from_rgb(0x9C, 0xAC, 0xC4),
+            accent: rgb(0x2563EB),
+            accent_end: rgb(0x0B7A86),
+            on_accent: rgb(0xFFFFFF),
+            accent_fg: rgb(0x8CBBFF),
+            accent_soft: rgb(0x1B3B73),
+            accent_glow: rgb(0x1FDDA6),
+            spark: rgb(0xFF9F45),
+            ok: rgb(0x43DD9B),
+            warn: rgb(0xFFC247),
+            err: rgb(0xFF7B8E),
+            danger: rgb(0xDB2347),
+            warn_soft: rgb(0x3B2D12),
+            border: rgb(0x2A4066),
+            surface: rgb(0x111E35),
+            surface_alt: rgb(0x182947),
+            muted: rgb(0x9FB3D1),
         }
     } else {
         Pal {
-            accent: Color32::from_rgb(0x43, 0x53, 0xFF),
-            on_accent: Color32::WHITE,
-            accent_fg: Color32::from_rgb(0x2D, 0x3A, 0xD4),
-            accent_soft: Color32::from_rgb(0xDC, 0xE3, 0xFF),
-            accent_glow: Color32::from_rgb(0x0E, 0xA5, 0xE9),
-            ok: Color32::from_rgb(0x11, 0x6B, 0x33),
-            warn: Color32::from_rgb(0x9A, 0x43, 0x04),
-            err: Color32::from_rgb(0xBE, 0x12, 0x3C),
-            danger: Color32::from_rgb(0xDC, 0x26, 0x26),
-            warn_soft: Color32::from_rgb(0xFE, 0xF3, 0xC7),
-            border: Color32::from_rgb(0xC9, 0xD3, 0xE6),
-            surface: Color32::WHITE,
-            surface_alt: Color32::from_rgb(0xF3, 0xF6, 0xFC),
-            muted: Color32::from_rgb(0x4E, 0x5D, 0x73),
+            accent: rgb(0x1557DB),
+            accent_end: rgb(0x08737C),
+            on_accent: rgb(0xFFFFFF),
+            accent_fg: rgb(0x0F48BE),
+            accent_soft: rgb(0xD3E4FF),
+            accent_glow: rgb(0x0DB98B),
+            spark: rgb(0xF0801C),
+            ok: rgb(0x0E6B3C),
+            warn: rgb(0x944304),
+            err: rgb(0xB8123A),
+            danger: rgb(0xD42640),
+            warn_soft: rgb(0xFFF1CC),
+            border: rgb(0xC0D1EA),
+            surface: rgb(0xFFFFFF),
+            surface_alt: rgb(0xF0F5FD),
+            muted: rgb(0x475C7A),
         }
     }
 }
@@ -89,9 +98,9 @@ pub fn visuals(dark: bool) -> Visuals {
     let mut v = if dark { Visuals::dark() } else { Visuals::light() };
     // (panel, window, text box, stripes, button, button hover, button pressed, border, text)
     let (panel, window, field, stripe, button, hover, pressed, border, text) = if dark {
-        (rgb(0x0E1118), p.surface, rgb(0x0B0E14), p.surface_alt, rgb(0x232A3C), rgb(0x2E3750), rgb(0x3B4768), p.border, rgb(0xF4F7FC))
+        (rgb(0x0A1426), p.surface, rgb(0x081020), p.surface_alt, rgb(0x1B2D4D), rgb(0x243B63), rgb(0x2E4A7A), p.border, rgb(0xF1F6FF))
     } else {
-        (rgb(0xECF0F7), p.surface, rgb(0xFFFFFF), p.surface_alt, rgb(0xFFFFFF), rgb(0xE9EEFC), rgb(0xD8E1FB), p.border, rgb(0x0F172A))
+        (rgb(0xE6EEF9), p.surface, rgb(0xFFFFFF), p.surface_alt, rgb(0xFFFFFF), rgb(0xE3EDFD), rgb(0xCDDFFB), p.border, rgb(0x0A1B36))
     };
     v.panel_fill = panel;
     v.window_fill = window;
@@ -141,6 +150,8 @@ pub fn apply(ctx: &egui::Context, font_size: f32) {
                     _ => font_size,
                 };
             }
+            // egui would otherwise widen new scroll bars bit by bit, pushing everything beside them.
+            s.animation_time = 0.0;
             s.spacing.item_spacing = egui::vec2(8.0, 6.0);
             s.spacing.button_padding = egui::vec2(10.0, 5.0);
             s.spacing.interact_size.y = 28.0;
@@ -158,6 +169,14 @@ pub fn apply(ctx: &egui::Context, font_size: f32) {
     }
 }
 
+/// Fonts sizes, colours and the light/dark choice, before the first frame is drawn.
+pub fn install(ctx: &egui::Context, s: &crate::settings::Settings) {
+    apply(ctx, s.font_size);
+    ctx.set_theme(preference(s.theme_name()));
+    // Room for `App::draw` to lay new contents out before they are shown.
+    ctx.options_mut(|o| o.max_passes = 3.try_into().unwrap());
+}
+
 /// Theme setting → egui preference. "system" (default) follows Windows.
 pub fn preference(theme: &str) -> egui::ThemePreference {
     match theme {
@@ -167,26 +186,102 @@ pub fn preference(theme: &str) -> egui::ThemePreference {
     }
 }
 
-/// Paint a crisp glossy sheen (top highlight + soft upper-half glaze) onto a pill/button rect.
+/// A thin light edge along the top of a button or card.
 pub fn paint_gloss(ui: &Ui, rect: Rect, radius: u8, strong: bool) {
-    let top_rect = Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.center().y));
-    let sheen_alpha = if strong { 26 } else { 14 };
-    ui.painter().rect_filled(
-        top_rect,
-        CornerRadius { nw: radius, ne: radius, sw: 0, se: 0 },
-        Color32::from_white_alpha(sheen_alpha),
-    );
     let inset = rect.shrink(1.0);
     if inset.width() > 4.0 && inset.height() > 2.0 {
-        let edge_alpha = if strong { 95 } else if ui.visuals().dark_mode { 24 } else { 200 };
+        let alpha = if strong { 70 } else if ui.visuals().dark_mode { 24 } else { 200 };
+        let r = radius as f32 * 0.7;
         ui.painter().line_segment(
-            [egui::pos2(inset.left() + radius as f32 * 0.4, inset.top()), egui::pos2(inset.right() - radius as f32 * 0.4, inset.top())],
-            Stroke::new(1.0, Color32::from_white_alpha(edge_alpha)),
+            [egui::pos2(inset.left() + r, inset.top()), egui::pos2(inset.right() - r, inset.top())],
+            Stroke::new(1.0, Color32::from_white_alpha(alpha)),
         );
     }
 }
 
-/// The main action of a panel: vibrant accent fill, white bold text (subdued when disabled).
+/// A rounded rectangle filled from left to right with `colour(0.0 ..= 1.0)`.
+pub fn gradient(rect: Rect, radius: f32, colour: impl Fn(f32) -> Color32) -> Shape {
+    let radius = radius.min(rect.height() / 2.0).min(rect.width() / 2.0).max(0.0);
+    let mut xs: Vec<f32> = Vec::new();
+    for i in 0..=6 {
+        // Closer together where the corner is steepest.
+        let x = radius * (1.0 - (i as f32 / 6.0 * std::f32::consts::FRAC_PI_2).cos());
+        xs.extend([x, rect.width() - x]);
+    }
+    xs.extend((1..12).map(|i| radius + (rect.width() - 2.0 * radius) * i as f32 / 12.0));
+    xs.sort_by(f32::total_cmp);
+    let mut mesh = egui::Mesh::default();
+    for (i, x) in xs.iter().enumerate() {
+        let inside = (radius - x.min(rect.width() - x)).max(0.0);
+        let half = rect.height() / 2.0 - radius + (radius * radius - inside * inside).max(0.0).sqrt();
+        let c = colour((x / rect.width().max(1.0)).clamp(0.0, 1.0));
+        mesh.colored_vertex(egui::pos2(rect.left() + x, rect.center().y - half), c);
+        mesh.colored_vertex(egui::pos2(rect.left() + x, rect.center().y + half), c);
+        // The same points a little outside and transparent, for a smooth edge.
+        let out = if inside > 0.0 {
+            let side = if *x < rect.width() / 2.0 { -1.0 } else { 1.0 };
+            egui::vec2(side * inside, -(radius * radius - inside * inside).max(0.0).sqrt()) / radius
+        } else {
+            egui::vec2(0.0, -1.0)
+        };
+        mesh.colored_vertex(egui::pos2(rect.left() + x, rect.center().y - half) + out * 0.8, Color32::TRANSPARENT);
+        mesh.colored_vertex(egui::pos2(rect.left() + x, rect.center().y + half) + egui::vec2(out.x, -out.y) * 0.8, Color32::TRANSPARENT);
+        if i > 0 {
+            let (a, b) = (4 * (i as u32 - 1), 4 * i as u32);
+            for (p, q) in [(0, 1), (0, 2), (1, 3)] {
+                mesh.add_triangle(a + p, a + q, b + p);
+                mesh.add_triangle(a + q, b + q, b + p);
+            }
+        }
+    }
+    // The straight left and right sides.
+    for k in [0, 4 * (xs.len() as u32 - 1)] {
+        mesh.add_triangle(k, k + 1, k + 2);
+        mesh.add_triangle(k + 1, k + 3, k + 2);
+    }
+    Shape::mesh(mesh)
+}
+
+/// A soft round light that fades out to nothing.
+pub fn glow(center: egui::Pos2, radius: f32, c: Color32) -> Shape {
+    const RINGS: [(f32, f32); 5] = [(0.25, 0.86), (0.45, 0.58), (0.65, 0.28), (0.85, 0.07), (1.0, 0.0)];
+    const STEPS: u32 = 40;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(center, c);
+    for (r, a) in RINGS {
+        for s in 0..STEPS {
+            let v = egui::Vec2::angled(s as f32 / STEPS as f32 * std::f32::consts::TAU);
+            mesh.colored_vertex(center + v * radius * r, c.gamma_multiply(a));
+        }
+    }
+    for s in 0..STEPS {
+        let n = (s + 1) % STEPS;
+        mesh.add_triangle(0, 1 + s, 1 + n);
+        for ring in 1..RINGS.len() as u32 {
+            let (a, b) = (1 + (ring - 1) * STEPS, 1 + ring * STEPS);
+            mesh.add_triangle(a + s, b + s, b + n);
+            mesh.add_triangle(a + s, b + n, a + n);
+        }
+    }
+    Shape::mesh(mesh)
+}
+
+/// Add `button` (drawn without a fill of its own) on the blue-to-teal gradient.
+fn on_gradient(ui: &mut Ui, button: egui::Button<'static>) -> egui::Response {
+    let p = pal(ui);
+    let behind = ui.painter().add(Shape::Noop);
+    let r = ui.add(button.fill(Color32::TRANSPARENT).stroke(Stroke::NONE));
+    // Darker, not lighter, so that the white text stays readable.
+    let shade = if r.is_pointer_button_down_on() { 0.24 } else if r.hovered() { 0.12 } else { 0.0 };
+    ui.painter().set(behind, gradient(r.rect.shrink(0.4), 6.0, |t| mix(mix(p.accent, p.accent_end, t), Color32::BLACK, shade)));
+    paint_gloss(ui, r.rect, 6, true);
+    if r.hovered() {
+        ui.painter().rect_stroke(r.rect, 6, Stroke::new(1.0, p.accent_glow), egui::StrokeKind::Outside);
+    }
+    r
+}
+
+/// The main action of a panel (subdued when disabled). Prefer `add_primary`, which draws the gradient.
 pub fn primary(ui: &Ui, text: impl Into<String>) -> egui::Button<'static> {
     let p = pal(ui);
     if ui.is_enabled() {
@@ -202,14 +297,18 @@ pub fn primary(ui: &Ui, text: impl Into<String>) -> egui::Button<'static> {
     }
 }
 
-/// Add a glossy primary button and paint its specular highlight when enabled.
+/// The main button of a panel or dialog, on the gradient.
 pub fn add_primary(ui: &mut Ui, text: impl Into<String>) -> egui::Response {
-    let enabled = ui.is_enabled();
-    let r = ui.add(primary(ui, text));
-    if enabled {
-        paint_gloss(ui, r.rect, 6, true);
-    }
-    r
+    add_primary_sized(ui, text, egui::vec2(0.0, 28.0))
+}
+
+pub fn add_primary_sized(ui: &mut Ui, text: impl Into<String>, min: egui::Vec2) -> egui::Response {
+    let button = primary(ui, text).min_size(min);
+    if ui.is_enabled() { on_gradient(ui, button) } else { ui.add(button) }
+}
+
+pub fn add_primary_enabled(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| add_primary(ui, text)).inner
 }
 
 /// An action that deletes something or can't be undone.
@@ -253,13 +352,10 @@ pub fn pill_button(ui: &Ui, selected: bool, text: impl Into<String>) -> egui::Bu
     }
 }
 
-/// Add a segmented pill button with glossy sheen when active.
+/// Add a segmented pill button, on the gradient when active.
 pub fn add_pill(ui: &mut Ui, selected: bool, text: impl Into<String>) -> egui::Response {
-    let r = ui.add(pill_button(ui, selected, text));
-    if selected {
-        paint_gloss(ui, r.rect, 6, true);
-    }
-    r
+    let button = pill_button(ui, selected, text);
+    if selected && ui.is_enabled() { on_gradient(ui, button) } else { ui.add(button) }
 }
 
 /// A small rounded label on a coloured background (counts, states).
@@ -281,7 +377,7 @@ pub fn panel_title(ui: &mut Ui, text: &str) {
         RichText::new(text)
             .strong()
             .size(ui.style().text_styles[&egui::TextStyle::Body].size + 1.5)
-            .color(if ui.visuals().dark_mode { mix(p.accent_fg, p.accent_glow, 0.35) } else { p.accent_fg }),
+            .color(p.accent_fg),
     );
 }
 
@@ -359,9 +455,14 @@ mod tests {
             let p = palette(dark);
             let v = visuals(dark);
             assert!(contrast(p.on_accent, p.accent) >= 4.5, "button text dark={dark}");
+            for i in 0..=10 {
+                let c = mix(p.accent, p.accent_end, i as f32 / 10.0);
+                assert!(contrast(p.on_accent, c) >= 4.5, "gradient button text at {i}/10 dark={dark}");
+            }
             assert!(contrast(p.on_accent, p.danger) >= 4.5, "danger text dark={dark}");
-            for (name, c) in [("accent_fg", p.accent_fg), ("ok", p.ok), ("warn", p.warn), ("err", p.err)] {
+            for (name, c) in [("accent_fg", p.accent_fg), ("ok", p.ok), ("warn", p.warn), ("err", p.err), ("muted", p.muted), ("text", v.widgets.noninteractive.fg_stroke.color)] {
                 assert!(contrast(c, v.panel_fill) >= 4.5, "{name} on panel dark={dark}");
+                assert!(contrast(c, p.surface) >= 4.5, "{name} on a card dark={dark}");
             }
         }
     }

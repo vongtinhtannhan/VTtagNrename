@@ -29,6 +29,9 @@ pub struct Inspector {
     /// Fields the user changed (only these are saved).
     pub dirty: BTreeSet<Field>,
     pub tab: u8,
+    /// Name being typed for a new custom field, and what is wrong with it.
+    new_name: String,
+    new_error: &'static str,
     /// Put the keyboard focus in the first field on the next frame (F5 / Enter).
     pub focus_first: bool,
     pub built: bool,
@@ -49,13 +52,19 @@ impl Inspector {
 }
 
 
+/// One row laid out from the right, so a text box can take exactly what the buttons leave.
+fn right_first(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), add);
+}
+
 impl App {
     fn inspector_key(&self) -> (Vec<usize>, Option<usize>, u64, u8, usize) {
         (self.highlighted.iter().copied().collect(), self.focus, self.data_rev, self.s.mode_filter, self.tracks.len())
     }
 
     /// Rebuild the panel for the current selection unless there are unsaved edits.
-    fn inspector_sync(&mut self) {
+    pub(crate) fn inspector_sync(&mut self) {
         let key = self.inspector_key();
         if self.insp.built && self.insp.key == key {
             return;
@@ -70,7 +79,8 @@ impl App {
     fn inspector_build(&mut self, files: Vec<usize>, key: (Vec<usize>, Option<usize>, u64, u8, usize)) {
         let mut common = BTreeMap::new();
         let mut values = BTreeMap::new();
-        for &f in fields::ALL {
+        let custom: BTreeSet<Field> = files.iter().flat_map(|&i| self.tracks[i].fields.keys().copied()).filter(|f| f.is_custom()).collect();
+        for f in fields::ALL.iter().copied().chain(custom) {
             let mut it = files.iter().map(|&i| self.tracks[i].get(f));
             let v = match it.next() {
                 None => Some(String::new()),
@@ -92,7 +102,7 @@ impl App {
         let tab = self.insp.tab;
         let focus_first = self.insp.focus_first;
         let versions=files.iter().map(|&i|(i,self.tracks[i].version.clone())).collect();
-        self.insp = Inspector { files, versions, common, values, dirty, tab, focus_first, built: true, key };
+        self.insp = Inspector { files, versions, common, values, dirty, tab, focus_first, built: true, key, ..Default::default() };
     }
 
     /// Show the Inspector and put the cursor in its first field (F5, Enter, double-click).
@@ -103,7 +113,7 @@ impl App {
         }
         self.s.show_inspector = true;
         self.s.mode = crate::ui_modes::Mode::Tags;
-        if self.insp.tab == 5 {
+        if self.insp.tab >= 5 {
             self.insp.tab = 0;
         }
         self.insp.focus_first = true;
@@ -125,6 +135,9 @@ impl App {
 
     fn inspector_save_with_move(&mut self, move_dir: Option<i32>) {
         if !self.inspector_has_edits() {
+            if let Some(dir) = move_dir {
+                self.inspector_move(dir);
+            }
             return;
         }
         let files: Vec<usize> = self.insp.files.iter().copied().filter(|&i| i < self.tracks.len()).collect();
@@ -160,12 +173,7 @@ impl App {
                         app.status = msg.clone();
                         app.notify(&msg, false);
                         if let Some(dir) = move_dir {
-                            if app.move_focus(dir) && app.s.use_checkboxes {
-                                if let Some(f) = app.focus {
-                                    app.highlighted = BTreeSet::from([f]);
-                                }
-                            }
-                            app.insp.focus_first = true;
+                            app.inspector_move(dir);
                         }
                     }
                     Err(e) => {
@@ -185,13 +193,22 @@ impl App {
         }
     }
 
+    fn inspector_move(&mut self, dir: i32) {
+        if self.move_focus(dir) && self.s.use_checkboxes {
+            if let Some(f) = self.focus {
+                self.highlighted = BTreeSet::from([f]);
+            }
+        }
+        self.insp.focus_first = true;
+    }
+
     pub fn inspector_discard(&mut self) {
         self.insp.dirty.clear();
         self.insp.built = false;
     }
 
     /// Save, then move to the previous/next file in the list (old "Save and Next").
-    fn inspector_save_and_move(&mut self, dir: i32) {
+    pub(crate) fn inspector_save_and_move(&mut self, dir: i32) {
         self.inspector_save_with_move(Some(dir));
     }
 
@@ -268,8 +285,10 @@ impl App {
             ui.set_max_width(ui.available_width());
             if self.insp.tab < 5 {
                 self.inspector_fields(ui, &t);
-            } else {
+            } else if self.insp.tab == 5 {
                 self.inspector_art(ui, ctx, &t);
+            } else {
+                self.inspector_custom(ui);
             }
         });
         ui.add_space(4.0);
@@ -309,6 +328,10 @@ impl App {
                 }
                 ui.vertical(|ui| {
                     if n == 1 {
+                        let playing = self.player.now().is_some_and(|x| x.path == t.path && !x.paused);
+                        if ui.small_button(if playing { "⏸" } else { "▶" }).on_hover_text(tr("Listen / pause (Ctrl+Space)")).clicked() {
+                            self.listen(&t.path);
+                        }
                         ui.add(egui::Label::new(RichText::new(t.file_name()).strong()).truncate()).on_hover_text(t.path.to_string_lossy());
                         ui.label(RichText::new(format!("{} · {} · {} kbps · {}", t.file_type, t.play_time(), t.bitrate, crate::export::size_text(t.size))).small().color(p.muted));
                         if !self.file_cover.info.is_empty() {
@@ -424,6 +447,71 @@ impl App {
                 ui.end_row();
             }
         });
+    }
+
+    /// Fields with a name of their own: change, clear, or add one.
+    fn inspector_custom(&mut self, ui: &mut Ui) {
+        let pal = crate::theme::pal(ui);
+        let list: Vec<Field> = self.insp.values.keys().copied().filter(|f| f.is_custom()).collect();
+        if list.is_empty() {
+            ui.label(RichText::new(tr("No custom fields in this selection.")).color(pal.muted));
+        }
+        for f in list {
+            let dirty = self.insp.dirty.contains(&f);
+            let mixed = !dirty && self.insp.common.get(&f).is_some_and(|c| c.is_none());
+            let mut v = self.insp.values.get(&f).cloned().unwrap_or_default();
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                let name = RichText::new(f.label());
+                ui.add(egui::Label::new(if dirty { name.strong().color(pal.accent_fg) } else { name.color(pal.muted) }).truncate());
+                if mixed {
+                    ui.label(RichText::new("≠").strong().color(pal.warn)).on_hover_text(tr("The selected files have different values"));
+                }
+            });
+            right_first(ui, |ui| {
+                if dirty {
+                    if ui.small_button("↺").on_hover_text(tr("Undo the change to this field")).clicked() {
+                        let orig = self.insp.common.get(&f).cloned().flatten().unwrap_or_default();
+                        self.insp.values.insert(f, orig);
+                        self.insp.dirty.remove(&f);
+                    }
+                } else if ui.small_button("✕").on_hover_text(tr("Remove this field")).clicked() {
+                    v.clear();
+                    changed = true;
+                }
+                let hint = if mixed { tr("(multiple values)") } else if dirty && v.is_empty() { tr("(will be removed)") } else { "" };
+                changed |= ui.add(egui::TextEdit::singleline(&mut v).desired_width(ui.available_width()).hint_text(hint)).changed();
+            });
+            if changed {
+                self.insp.values.insert(f, v);
+                self.insp.dirty.insert(f);
+            }
+            ui.add_space(4.0);
+        }
+        ui.separator();
+        ui.label(tr("Add a field"));
+        right_first(ui, |ui| {
+            let add = ui.button(tr("Add")).clicked();
+            let r = ui.add(egui::TextEdit::singleline(&mut self.insp.new_name).desired_width(ui.available_width()).hint_text(tr("Name, for example BARCODE")));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if r.changed() {
+                self.insp.new_error = "";
+            }
+            if add || enter {
+                match crate::custom::new_field(&self.insp.new_name) {
+                    Ok(f) => {
+                        self.insp.common.entry(f).or_insert(Some(String::new()));
+                        self.insp.values.entry(f).or_default();
+                        self.insp.new_name.clear();
+                    }
+                    Err(e) => self.insp.new_error = e,
+                }
+            }
+        });
+        if !self.insp.new_error.is_empty() {
+            ui.colored_label(pal.err, self.insp.new_error);
+        }
+        ui.label(RichText::new(tr("Kept as TXXX (MP3), a comment key (FLAC, Ogg), a free atom (M4A), an APE key or a WMA attribute.")).small().color(pal.muted));
     }
 
     fn inspector_art(&mut self, ui: &mut Ui, ctx: &Context, t: &track::Track) {

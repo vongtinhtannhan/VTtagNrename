@@ -315,5 +315,8 @@ impl App {
     }
     pub fn follow_file(&mut self, from: &Path, to: &Path, id: Option<FileId>) {
         self.history.follow(from, to, id);
+        if self.player.path == from {
+            self.player.path = to.to_owned();
+        }
     }
 }

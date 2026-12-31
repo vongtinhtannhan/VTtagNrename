@@ -110,7 +110,7 @@ fn raw_field(t: &Track, f: Option<Field>) -> Result<String, String> {
     file.seek(SeekFrom::End(-128))
         .and_then(|_| file.read_exact(&mut buf))
         .map_err(|_| bad())?;
-    if &buf[..3] != b"TAG" {
+    if &buf[..3] != b"TAG" || !matches!(crate::track::short_ape(&mut file), Ok(None)) {
         return Err(bad());
     }
     let range = match f {
@@ -381,6 +381,14 @@ mod tests {
             "Tiếng Việt"
         );
         assert!(r.apply(&t, None, "???").is_err());
+    }
+    #[test]
+    fn a_short_ape_tag_has_no_id3v1_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = Track { path: crate::audit9::with_short_ape(tmp.path(), "mp3"), ..Default::default() };
+        let r = Rules { raw: true, encoding: Encoding::Vni, ..Default::default() };
+        let e = r.apply(&t, Some(Field::Title), "x").unwrap_err();
+        assert_eq!(e, tr("Original ID3v1 bytes unavailable for this field"));
     }
     #[test]
     fn nfc_dictionary_and_profiles() {

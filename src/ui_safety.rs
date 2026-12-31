@@ -79,7 +79,7 @@ fn state(r: &Record) -> &'static str {
     }
 }
 fn csv(rows: &[&Record]) -> String {
-    let mut out = String::from("\u{feff}UTC,Batch,Action,Status,Path,Destination,Error\r\n");
+    let mut out = String::from("\u{feff}Local time,Batch,Action,Status,Path,Destination,Error\r\n");
     for r in rows {
         let cells = [
             date(r),
@@ -172,7 +172,8 @@ impl Review {
                         ui.strong(tr("Current"));
                         ui.strong(tr("Backup"));
                         ui.end_row();
-                        for &f in ALL {
+                        let custom: BTreeSet<Field> = self.current.keys().chain(self.old.keys()).copied().filter(|f| f.is_custom()).collect();
+                        for f in ALL.iter().copied().chain(custom) {
                             let a = self.current.get(&f).map(String::as_str).unwrap_or("");
                             let b = self.old.get(&f).map(String::as_str).unwrap_or("");
                             if a == b {
@@ -239,6 +240,12 @@ pub struct Browser {
     selected: Option<String>,
     review: Option<Review>,
     cleanup: bool,
+}
+impl Browser {
+    /// Leave the comparison page. False when the list is shown.
+    pub fn back(&mut self) -> bool {
+        self.review.take().is_some()
+    }
 }
 impl App {
     pub fn open_safety(&mut self, backup: bool) {
@@ -455,7 +462,7 @@ impl App {
                         for idx in range {
                             let r = rows[idx];
                             let text = format!(
-                                "{} UTC   ·   {}   ·   {}   ·   {}",
+                                "{}   ·   {}   ·   {}   ·   {}",
                                 date(r),
                                 action(r),
                                 state(r),
@@ -507,11 +514,7 @@ impl App {
                         }
                         if backup {
                             let mut target = None;
-                            if ui
-                                .add_enabled(
-                                    r.path.is_file(),
-                                    theme::primary(ui, tr("Compare and restore")),
-                                )
+                            if theme::add_primary_enabled(ui, r.path.is_file(), tr("Compare and restore"))
                                 .clicked()
                             {
                                 target = Some(r.path.clone());
